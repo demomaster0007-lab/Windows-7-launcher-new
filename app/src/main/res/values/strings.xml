@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">Aero7 Desktop</string>
+    <string name="start_button_desc">Open Start menu</string>
+    <string name="show_desktop_desc">Show desktop</string>
+    <string name="window_minimize_desc">Minimize window</string>
+    <string name="window_maximize_desc">Maximize window</string>
+    <string name="window_restore_desc">Restore window</string>
+    <string name="window_close_desc">Close window</string>
+    <string name="window_pin_desc">Toggle always on top</string>
+    <string name="desktop_wallpaper_desc">Desktop wallpaper background</string>
+    <string name="user_avatar_desc">User profile picture</string>
+</resources>

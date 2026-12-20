@@ -1,0 +1,6 @@
+{
+  "name": "Aero7 Desktop",
+  "description": "A complete Windows 7-style Aero Glass desktop environment launcher for Android with floating multitasking windows, Start Menu, taskbar, File Explorer, Control Panel, interactive desktop gadgets, and built-in apps.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

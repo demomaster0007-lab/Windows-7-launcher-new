@@ -63,6 +63,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AeroGlassPalette
+import com.example.data.AppLaunchMode
+import com.example.data.AppLaunchResult
+import com.example.data.ConnectedDisplayInfo
 import com.example.data.DesktopAppId
 import com.example.data.DesktopMode
 import com.example.data.DesktopSettings
@@ -110,7 +113,10 @@ fun ControlPanelApp(
     onResetDefaults: () -> Unit,
     onCopyBackup: (String) -> Unit,
     freeformStatus: FreeformSupportStatus = SystemIntegration.getFreeformSupportStatus(LocalContext.current),
-    onApplyDesktopMode: (DesktopMode) -> Unit = {}
+    onApplyDesktopMode: (DesktopMode) -> Unit = {},
+    connectedDisplays: List<ConnectedDisplayInfo> = emptyList(),
+    lastLaunchResult: AppLaunchResult? = null,
+    onRefreshDiagnostics: () -> Unit = {}
 ) {
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     val context = LocalContext.current
@@ -228,6 +234,8 @@ fun ControlPanelApp(
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(
                                                     when (preset) {
+                                                        ThemePreset.WIN12_LIGHT -> Color(0xFFE0F2FE)
+                                                        ThemePreset.WIN12_DARK -> Color(0xFF0F172A)
                                                         ThemePreset.FLUENT_LIGHT -> Color(0xFFDBEAFE)
                                                         ThemePreset.FLUENT_DARK -> Color(0xFF18181B)
                                                         ThemePreset.AERO -> Color(0xFF2B7DC4)
@@ -245,7 +253,17 @@ fun ControlPanelApp(
                         }
                     }
 
-                    item { SectionTitle("Desktop Background (26H2 & Classic)", palette) }
+                    item { SectionTitle("Desktop Background (Win 12, 26H2 & Classic)", palette) }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            WallpaperChoice("Horizon Light", R.drawable.img_win12_horizon_light, settings.wallpaperPreset == WallpaperPreset.WIN12_LIGHT, Modifier.weight(1f)) {
+                                onUpdateSettings { it.copy(wallpaperPreset = WallpaperPreset.WIN12_LIGHT, wallpaperSlideshow = false) }
+                            }
+                            WallpaperChoice("Horizon Dark", R.drawable.img_win12_horizon_dark, settings.wallpaperPreset == WallpaperPreset.WIN12_DARK, Modifier.weight(1f)) {
+                                onUpdateSettings { it.copy(wallpaperPreset = WallpaperPreset.WIN12_DARK, wallpaperSlideshow = false) }
+                            }
+                        }
+                    }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             WallpaperChoice("Bloom Light", R.drawable.img_win11_bloom_light, settings.wallpaperPreset == WallpaperPreset.BLOOM_LIGHT, Modifier.weight(1f)) {
@@ -366,6 +384,7 @@ fun ControlPanelApp(
                             }
                         }
                     }
+                    item { SettingSwitchRow("Floating Windows 12 dock taskbar", settings.floatingTaskbarDock, palette) { c -> onUpdateSettings { it.copy(floatingTaskbarDock = c) } } }
                     item { SettingSwitchRow("Show taskbar search pill", settings.showTaskbarSearch, palette) { c -> onUpdateSettings { it.copy(showTaskbarSearch = c) } } }
                     item { SettingSwitchRow("Use small taskbar icons", settings.taskbarSmallIcons, palette) { c -> onUpdateSettings { it.copy(taskbarSmallIcons = c) } } }
                     item { SettingSwitchRow("Lock the taskbar", settings.taskbarLocked, palette) { c -> onUpdateSettings { it.copy(taskbarLocked = c) } } }
@@ -382,26 +401,68 @@ fun ControlPanelApp(
                         )
                     }
                     item {
-                        SectionTitle("Android App Multitasking (Freeform)", palette)
-                        SettingSwitchRow("Request floating freeform windows", settings.launchAppsInFreeform, palette) { c ->
-                            onUpdateSettings { it.copy(launchAppsInFreeform = c) }
+                        SectionTitle("Android App Window Management & Diagnostics", palette)
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(AppLaunchMode.entries) { mode ->
+                                val sel = settings.preferredLaunchMode == mode
+                                OutlinedButton(onClick = {
+                                    onUpdateSettings {
+                                        it.copy(
+                                            preferredLaunchMode = mode,
+                                            launchAppsInFreeform = mode == AppLaunchMode.FREEFORM
+                                        )
+                                    }
+                                }) {
+                                    Text(if (sel) "● ${mode.shortLabel}" else mode.shortLabel, fontSize = 11.sp)
+                                }
+                            }
                         }
+                        if (connectedDisplays.size > 1) {
+                            Spacer(Modifier.height(6.dp))
+                            Text("Target Display", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(connectedDisplays) { disp ->
+                                    val sel = settings.launchDisplayId == disp.displayId
+                                    OutlinedButton(onClick = { onUpdateSettings { it.copy(launchDisplayId = disp.displayId) } }) {
+                                        Text(if (sel) "✓ ${disp.name}" else disp.name, fontSize = 10.sp)
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(palette.sidebarBg)
-                                .border(1.dp, Color(0xFF94A3B8).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .border(1.dp, Color(0xFF94A3B8).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(5.dp)
                         ) {
-                            Text(freeformStatus.summary, fontSize = 11.sp, color = palette.textSecondary)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Live Freeform Diagnostics", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.accentHex)
+                            Text("• Freeform Global Flag: ${when (freeformStatus.globalFreeformFlag) { 1 -> "ENABLED (1)"; 0 -> "DISABLED (0)"; else -> "Hidden by OS" }}", fontSize = 10.5.sp, color = palette.textPrimary)
+                            Text("• Force Resizable Flag: ${when (freeformStatus.forceResizableFlag) { 1 -> "ENABLED (1)"; 0 -> "DISABLED (0)"; else -> "Hidden by OS" }}", fontSize = 10.5.sp, color = palette.textPrimary)
+                            Text("• Hidden Windowing API: ${if (freeformStatus.hiddenApiSetterAccessible) "Reachable" else "Blocked by Android ${telemetry.apiLevel}"}", fontSize = 10.5.sp, color = palette.textPrimary)
+                            Text("• Connected Displays: ${freeformStatus.connectedDisplaysCount}", fontSize = 10.5.sp, color = palette.textPrimary)
+                            if (lastLaunchResult != null) {
+                                Text(
+                                    "• Last Launch: ${lastLaunchResult.strategyUsed} — ${lastLaunchResult.note}",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = palette.accentHex
+                                )
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 3.dp))
+                            Text(freeformStatus.manufacturerHint, fontSize = 10.5.sp, color = palette.textSecondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = onRefreshDiagnostics) {
+                                    Text("Re-check", fontSize = 10.5.sp)
+                                }
                                 OutlinedButton(onClick = { SystemIntegration.openSystemSettings(context, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) {
-                                    Text("Developer Options", fontSize = 11.sp)
+                                    Text("Dev Options", fontSize = 10.5.sp)
                                 }
                                 OutlinedButton(onClick = { SystemIntegration.openDefaultLauncherPicker(context) }) {
-                                    Text("Default Home App", fontSize = 11.sp)
+                                    Text("Default Home", fontSize = 10.5.sp)
                                 }
                             }
                         }
@@ -468,12 +529,13 @@ fun ControlPanelApp(
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text("Aero7 Desktop Environment", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
-                                Text("Version 2.0.0 (Build 2) · Win 11 26H2 Fluent Edition", fontSize = 11.sp, color = palette.textSecondary)
+                                Text("Version 3.0.0 (Build 3) · Windows 12 Horizon Edition", fontSize = 11.sp, color = palette.textSecondary)
                             }
                         }
                     }
                     item { InfoLine("Package ID", "com.aistudio.aero7desktop.qvxrmp", palette) }
-                    item { InfoLine("Update Safety", "In-place APK updates · Non-destructive DB v2", palette) }
+                    item { InfoLine("Update Safety", "In-place updates · Non-destructive DB v2", palette) }
+                    item { InfoLine("Language", settings.languageLabel, palette) }
                     item { InfoLine("Device Model", telemetry.deviceName, palette) }
                     item { InfoLine("Operating System", "${telemetry.androidVersion} (API ${telemetry.apiLevel})", palette) }
                     item { InfoLine("Processor", telemetry.processorInfo, palette) }

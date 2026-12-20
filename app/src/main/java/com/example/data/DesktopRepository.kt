@@ -327,6 +327,7 @@ class DesktopRepository(
             put("desktopMode", s.desktopMode.name)
             put("taskbarAlignment", s.taskbarAlignment.name)
             put("showTaskbarSearch", s.showTaskbarSearch)
+            put("floatingTaskbarDock", s.floatingTaskbarDock)
             put("wallpaperPreset", s.wallpaperPreset.name)
             put("customWallpaperUri", s.customWallpaperUri)
             put("wallpaperFit", s.wallpaperFit.name)
@@ -354,8 +355,11 @@ class DesktopRepository(
             put("cursorStyle", s.cursorStyle)
             put("immersiveMode", s.immersiveMode)
             put("launchAppsInFreeform", s.launchAppsInFreeform)
+            put("preferredLaunchMode", s.preferredLaunchMode.name)
+            put("launchDisplayId", s.launchDisplayId)
             put("swipeDrawerSensitivity", s.swipeDrawerSensitivity.toDouble())
             put("brightnessPercent", s.brightnessPercent)
+            put("languageLabel", s.languageLabel)
         }.toString()
     }
 
@@ -369,6 +373,7 @@ class DesktopRepository(
                 desktopMode = runCatching { DesktopMode.valueOf(o.optString("desktopMode", d.desktopMode.name)) }.getOrDefault(d.desktopMode),
                 taskbarAlignment = runCatching { TaskbarAlignment.valueOf(o.optString("taskbarAlignment", d.taskbarAlignment.name)) }.getOrDefault(d.taskbarAlignment),
                 showTaskbarSearch = o.optBoolean("showTaskbarSearch", d.showTaskbarSearch),
+                floatingTaskbarDock = o.optBoolean("floatingTaskbarDock", d.floatingTaskbarDock),
                 wallpaperPreset = runCatching { WallpaperPreset.valueOf(o.optString("wallpaperPreset", d.wallpaperPreset.name)) }.getOrDefault(d.wallpaperPreset),
                 customWallpaperUri = o.optString("customWallpaperUri", d.customWallpaperUri),
                 wallpaperFit = runCatching { WallpaperFit.valueOf(o.optString("wallpaperFit", d.wallpaperFit.name)) }.getOrDefault(d.wallpaperFit),
@@ -396,8 +401,11 @@ class DesktopRepository(
                 cursorStyle = o.optString("cursorStyle", d.cursorStyle),
                 immersiveMode = o.optBoolean("immersiveMode", d.immersiveMode),
                 launchAppsInFreeform = o.optBoolean("launchAppsInFreeform", d.launchAppsInFreeform),
+                preferredLaunchMode = runCatching { AppLaunchMode.valueOf(o.optString("preferredLaunchMode", d.preferredLaunchMode.name)) }.getOrDefault(d.preferredLaunchMode),
+                launchDisplayId = o.optInt("launchDisplayId", d.launchDisplayId),
                 swipeDrawerSensitivity = o.optDouble("swipeDrawerSensitivity", d.swipeDrawerSensitivity.toDouble()).toFloat(),
-                brightnessPercent = o.optInt("brightnessPercent", d.brightnessPercent)
+                brightnessPercent = o.optInt("brightnessPercent", d.brightnessPercent),
+                languageLabel = o.optString("languageLabel", d.languageLabel)
             )
         }.getOrDefault(DesktopSettings())
     }

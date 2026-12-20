@@ -12,6 +12,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
+import android.hardware.display.DisplayManager
 import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -21,6 +22,8 @@ import android.os.Build
 import android.os.Environment
 import android.os.StatFs
 import android.provider.Settings
+import android.util.DisplayMetrics
+import android.view.Display
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -33,7 +36,7 @@ import java.util.zip.ZipOutputStream
 
 object SystemIntegration {
 
-    // Android hidden constant for WindowConfiguration.WINDOWING_MODE_FREEFORM
+    // Android WindowConfiguration.WINDOWING_MODE_FREEFORM
     private const val WINDOWING_MODE_FREEFORM = 5
 
     fun getDesktopRootDir(context: Context): File {
@@ -41,20 +44,79 @@ object SystemIntegration {
         return File(base, "AeroDesktop").apply { mkdirs() }
     }
 
+    fun getConnectedDisplays(context: Context): List<ConnectedDisplayInfo> {
+        val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return emptyList()
+        return runCatching {
+            dm.displays.map { disp ->
+                val metrics = DisplayMetrics()
+                @Suppress("DEPRECATION")
+                disp.getRealMetrics(metrics)
+                ConnectedDisplayInfo(
+                    displayId = disp.displayId,
+                    name = if (disp.displayId == Display.DEFAULT_DISPLAY) "Built-in Display" else disp.name.ifBlank { "Display ${disp.displayId}" },
+                    widthPx = metrics.widthPixels,
+                    heightPx = metrics.heightPixels,
+                    isDefault = disp.displayId == Display.DEFAULT_DISPLAY
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Live real-time diagnostics for Android 12–15+ Freeform / Multi-Window support.
+     * Reads Settings.Global flags (readable without special permissions) and checks hidden API reachability.
+     */
     fun getFreeformSupportStatus(context: Context): FreeformSupportStatus {
         val pm = context.packageManager
         val hasFeature = pm.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
         val sdkOk = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N
         val inMultiWindow = (context as? Activity)?.isInMultiWindowMode == true
-        val summary = when {
-            hasFeature -> "Freeform windowing supported on this device."
-            sdkOk -> "Android supports requesting freeform bounds, though your phone OEM may require enabling 'Freeform windows' in Developer Options."
-            else -> "Requires Android 7.0+ for freeform multi-window."
+
+        val freeformFlag = runCatching {
+            Settings.Global.getInt(context.contentResolver, "enable_freeform_support", -1)
+        }.getOrDefault(-1)
+
+        val forceResizableFlag = runCatching {
+            Settings.Global.getInt(context.contentResolver, "force_resizable_activities", -1)
+        }.getOrDefault(-1)
+
+        val hiddenSetterAccessible = runCatching {
+            ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+            true
+        }.getOrDefault(false)
+
+        val displays = getConnectedDisplays(context).size.coerceAtLeast(1)
+        val mfg = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+        val isRestrictedOem = mfg.contains("Realme", true) || mfg.contains("Oppo", true) ||
+            mfg.contains("OnePlus", true) || mfg.contains("Vivo", true) || mfg.contains("Xiaomi", true)
+
+        val manufacturerHint = when {
+            isRestrictedOem -> "$mfg UI (Android ${Build.VERSION.RELEASE}) restricts unprivileged launchers from forcing third-party apps into floating freeform windows. Use Side-by-Side Split Screen, an external display, or $mfg Flexible Windows / Smart Sidebar for 3rd-party apps."
+            hasFeature -> "Device advertises native Android freeform windowing."
+            else -> "Standard Android ${Build.VERSION.RELEASE} shell restricts third-party launcher freeform control unless granted privileged system permissions."
         }
+
+        val summary = buildString {
+            append("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ")
+            append(if (freeformFlag == 1) "freeform flag=ON" else if (freeformFlag == 0) "freeform flag=OFF" else "freeform flag=hidden")
+            append(" · ")
+            append(if (forceResizableFlag == 1) "force_resizable=ON" else if (forceResizableFlag == 0) "force_resizable=OFF" else "force_resizable=hidden")
+            append(" · ")
+            append(if (hiddenSetterAccessible) "windowingMode API reachable" else "windowingMode API blocked by OS")
+            if (isRestrictedOem) {
+                append(". Note: $mfg restricts launcher-initiated freeform for arbitrary apps; Split-Screen mode is recommended for reliable side-by-side multitasking.")
+            }
+        }
+
         return FreeformSupportStatus(
             hasHardwareFeature = hasFeature,
             sdkSupportsFreeform = sdkOk,
             isInMultiWindowMode = inMultiWindow,
+            globalFreeformFlag = freeformFlag,
+            forceResizableFlag = forceResizableFlag,
+            hiddenApiSetterAccessible = hiddenSetterAccessible,
+            connectedDisplaysCount = displays,
+            manufacturerHint = manufacturerHint,
             summary = summary
         )
     }
@@ -116,56 +178,168 @@ object SystemIntegration {
         runCatching { context.packageManager.getApplicationIcon(packageName) }.getOrNull()
 
     /**
-     * Launches a real Android app, requesting Android Freeform window bounds when enabled
-     * and supported by the platform. Returns a Pair(launched, usedFreeformRequest).
+     * Multi-strategy Android app launcher fixing the previous conflicting FLAG_ACTIVITY_LAUNCH_ADJACENT
+     * + WINDOWING_MODE_FREEFORM bug and isolating hidden API calls so public setLaunchBounds() always runs.
      */
+    fun launchAndroidAppAdvanced(
+        context: Context,
+        packageName: String,
+        mode: AppLaunchMode,
+        targetDisplayId: Int = Display.DEFAULT_DISPLAY,
+        cascadeOffsetIndex: Int = 0
+    ): AppLaunchResult {
+        val baseIntent = context.packageManager.getLaunchIntentForPackage(packageName)
+            ?: return AppLaunchResult(false, "None", false, false, "App has no launchable activity.")
+
+        val useExternalDisplay = targetDisplayId != Display.DEFAULT_DISPLAY &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            getConnectedDisplays(context).any { it.displayId == targetDisplayId }
+
+        when (mode) {
+            AppLaunchMode.SPLIT_SCREEN -> {
+                // Official Android 12L–16+ adjacent split-screen launch (no conflicting freeform mode!)
+                val splitIntent = Intent(baseIntent).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                    addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                }
+                val opts = ActivityOptions.makeBasic().apply {
+                    if (useExternalDisplay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        launchDisplayId = targetDisplayId
+                    }
+                }
+                val ok = runCatching {
+                    context.startActivity(splitIntent, opts.toBundle())
+                    true
+                }.getOrDefault(false)
+                if (ok) {
+                    return AppLaunchResult(
+                        launched = true,
+                        strategyUsed = "Split-Screen Adjacent",
+                        usedFreeformBounds = false,
+                        usedSplitScreen = true,
+                        note = "Requested adjacent split-screen task on Android ${Build.VERSION.RELEASE}."
+                    )
+                }
+            }
+
+            AppLaunchMode.FREEFORM -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    val dm = context.resources.displayMetrics
+                    val isLandscape = dm.widthPixels > dm.heightPixels
+                    val w = if (isLandscape) (dm.widthPixels * 0.56f).toInt() else (dm.widthPixels * 0.80f).toInt()
+                    val h = if (isLandscape) (dm.heightPixels * 0.78f).toInt() else (dm.heightPixels * 0.62f).toInt()
+                    val cascade = (cascadeOffsetIndex % 5) * 32
+                    val left = ((dm.widthPixels - w) / 2 + cascade).coerceIn(16, (dm.widthPixels - w - 16).coerceAtLeast(16))
+                    val top = ((dm.heightPixels - h) / 2 + cascade).coerceIn(48, (dm.heightPixels - h - 48).coerceAtLeast(48))
+                    val bounds = Rect(left, top, left + w, top + h)
+
+                    // Important: Do NOT combine FLAG_ACTIVITY_LAUNCH_ADJACENT with freeform bounds!
+                    val freeformIntent = Intent(baseIntent).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                    }
+
+                    // Strategy 1: Public setLaunchBounds() + isolated optional hidden setLaunchWindowingMode(5)
+                    val opts = ActivityOptions.makeBasic()
+                    opts.launchBounds = bounds
+                    if (useExternalDisplay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        opts.launchDisplayId = targetDisplayId
+                    }
+                    val appliedHiddenMode = runCatching {
+                        val setMode = ActivityOptions::class.java.getMethod(
+                            "setLaunchWindowingMode",
+                            Int::class.javaPrimitiveType
+                        )
+                        setMode.invoke(opts, WINDOWING_MODE_FREEFORM)
+                        true
+                    }.getOrDefault(false)
+
+                    val strategy1Ok = runCatching {
+                        context.startActivity(freeformIntent, opts.toBundle())
+                        true
+                    }.getOrDefault(false)
+
+                    if (strategy1Ok) {
+                        val hasNative = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
+                        val note = when {
+                            hasNative -> "Launched with native freeform bounds (${w}×${h}px)."
+                            appliedHiddenMode -> "Sent freeform bounds + mode 5. If it opened fullscreen, your OEM shell (${Build.MANUFACTURER}) overrides third-party launcher freeform."
+                            else -> "Sent public launchBounds (Android blocked hidden windowing mode setter on API ${Build.VERSION.SDK_INT})."
+                        }
+                        return AppLaunchResult(
+                            launched = true,
+                            strategyUsed = if (appliedHiddenMode) "Freeform Bounds + Mode 5" else "Public LaunchBounds",
+                            usedFreeformBounds = true,
+                            usedSplitScreen = false,
+                            note = note
+                        )
+                    }
+
+                    // Strategy 2: Retry WITHOUT FLAG_ACTIVITY_MULTIPLE_TASK (some singleTask apps reject it)
+                    val simpleFreeformIntent = Intent(baseIntent).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+                    }
+                    val opts2 = ActivityOptions.makeBasic().apply {
+                        launchBounds = bounds
+                    }
+                    val strategy2Ok = runCatching {
+                        context.startActivity(simpleFreeformIntent, opts2.toBundle())
+                        true
+                    }.getOrDefault(false)
+                    if (strategy2Ok) {
+                        return AppLaunchResult(
+                            launched = true,
+                            strategyUsed = "SingleTask LaunchBounds",
+                            usedFreeformBounds = true,
+                            usedSplitScreen = false,
+                            note = "Launched with public launchBounds fallback."
+                        )
+                    }
+                }
+            }
+
+            AppLaunchMode.FULLSCREEN -> Unit
+        }
+
+        // Standard fullscreen launch
+        val fullIntent = Intent(baseIntent).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val opts = ActivityOptions.makeBasic().apply {
+            if (useExternalDisplay && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                launchDisplayId = targetDisplayId
+            }
+        }
+        val ok = runCatching {
+            context.startActivity(fullIntent, opts.toBundle())
+            true
+        }.getOrElse {
+            runCatching {
+                context.startActivity(fullIntent)
+                true
+            }.getOrDefault(false)
+        }
+        return AppLaunchResult(
+            launched = ok,
+            strategyUsed = "Standard Fullscreen",
+            usedFreeformBounds = false,
+            usedSplitScreen = false,
+            note = if (ok) "Launched fullscreen." else "Failed to launch $packageName."
+        )
+    }
+
+    /** Backwards-compatible wrapper */
     fun launchAndroidApp(
         context: Context,
         packageName: String,
         preferFreeform: Boolean = false
     ): Pair<Boolean, Boolean> {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
-            ?: return false to false
-        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        if (preferFreeform && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            val dm = context.resources.displayMetrics
-            val w = (dm.widthPixels * 0.72f).toInt().coerceAtLeast(520)
-            val h = (dm.heightPixels * 0.68f).toInt().coerceAtLeast(640)
-            val left = ((dm.widthPixels - w) / 2).coerceAtLeast(24)
-            val top = ((dm.heightPixels - h) / 2).coerceAtLeast(64)
-            val bounds = Rect(left, top, left + w, top + h)
-
-            val freeformOptions = runCatching {
-                val opts = ActivityOptions.makeBasic()
-                opts.launchBounds = bounds
-                // Invoke official hidden setter on Android P+ when available (no root/ADB required)
-                val setMode = ActivityOptions::class.java.getMethod(
-                    "setLaunchWindowingMode",
-                    Int::class.javaPrimitiveType
-                )
-                setMode.invoke(opts, WINDOWING_MODE_FREEFORM)
-                opts
-            }.getOrNull()
-
-            if (freeformOptions != null) {
-                launchIntent.addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                val launchedFreeform = runCatching {
-                    context.startActivity(launchIntent, freeformOptions.toBundle())
-                    true
-                }.getOrDefault(false)
-                if (launchedFreeform) {
-                    val hasNative = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
-                    return true to hasNative
-                }
-            }
-        }
-
-        val ok = runCatching {
-            context.startActivity(launchIntent)
-            true
-        }.getOrDefault(false)
-        return ok to false
+        val result = launchAndroidAppAdvanced(
+            context = context,
+            packageName = packageName,
+            mode = if (preferFreeform) AppLaunchMode.FREEFORM else AppLaunchMode.FULLSCREEN
+        )
+        val hasNative = context.packageManager.hasSystemFeature(PackageManager.FEATURE_FREEFORM_WINDOW_MANAGEMENT)
+        return result.launched to (result.usedFreeformBounds && hasNative)
     }
 
     fun openDefaultBrowser(context: Context): Boolean {
@@ -323,9 +497,6 @@ object SystemIntegration {
         }.getOrNull()
     }
 
-    /**
-     * Real ZIP archive creation helper for File Explorer virtual text files & folders.
-     */
     fun createZipArchive(context: Context, archiveName: String, entries: List<Pair<String, String>>): File? {
         return runCatching {
             val dir = File(getDesktopRootDir(context), "Documents").apply { mkdirs() }
@@ -333,7 +504,8 @@ object SystemIntegration {
             val zipFile = File(dir, cleanName)
             ZipOutputStream(FileOutputStream(zipFile)).use { zos ->
                 entries.forEach { (name, content) ->
-                    zos.putNextEntry(ZipEntry(name))
+                    val safeName = File(name).name.ifBlank { "entry.txt" }
+                    zos.putNextEntry(ZipEntry(safeName))
                     zos.write(content.toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
                 }
@@ -342,13 +514,35 @@ object SystemIntegration {
         }.getOrNull()
     }
 
+    /**
+     * Safely reads text entries out of a ZIP archive (protects against Zip Slip path traversal).
+     */
+    fun extractZipTextEntries(file: File): List<Pair<String, String>> {
+        if (!file.exists()) return emptyList()
+        return runCatching {
+            val out = mutableListOf<Pair<String, String>>()
+            ZipInputStream(FileInputStream(file)).use { zis ->
+                var entry = zis.nextEntry
+                while (entry != null && out.size < 40) {
+                    if (!entry.isDirectory) {
+                        val safeName = File(entry.name).name
+                        val text = zis.readBytes().take(65_536).toByteArray().toString(Charsets.UTF_8)
+                        out.add(safeName to text)
+                    }
+                    entry = zis.nextEntry
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
     fun listZipEntries(file: File): List<String> {
         return runCatching {
             val names = mutableListOf<String>()
             ZipInputStream(FileInputStream(file)).use { zis ->
                 var entry = zis.nextEntry
                 while (entry != null) {
-                    names.add(entry.name)
+                    names.add(File(entry.name).name)
                     entry = zis.nextEntry
                 }
             }

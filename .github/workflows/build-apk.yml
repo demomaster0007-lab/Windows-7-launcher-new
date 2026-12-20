@@ -28,22 +28,48 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate temporary debug keystore if absent
+      - name: Restore persistent debug keystore (prevents uninstall-before-update)
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "$DEBUG_KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "DEBUG_KEY_SOURCE=persistent_secret" >> "$GITHUB_ENV"
+            echo "Restored persistent debug.keystore from GitHub secret."
+          elif [ -f debug.keystore ]; then
+            echo "DEBUG_KEY_SOURCE=repo_existing" >> "$GITHUB_ENV"
+            echo "Using existing debug.keystore present in workspace."
+          else
+            echo "::warning title=Ephemeral Debug Signing Key::DEBUG_KEYSTORE_BASE64 secret is not configured. Generating a one-off debug.keystore — Android will require uninstalling any previous build signed with a different key (INSTALL_FAILED_UPDATE_INCOMPATIBLE). Add DEBUG_KEYSTORE_BASE64 to GitHub repository secrets for seamless in-place updates."
             keytool -genkey -v -keystore debug.keystore \
               -storepass android -alias androiddebugkey -keypass android \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
+            echo "DEBUG_KEY_SOURCE=ephemeral_temp" >> "$GITHUB_ENV"
           fi
+
+          DEBUG_SHA256="$(keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android 2>/dev/null | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
+          echo "DEBUG_SHA256=${DEBUG_SHA256:-unknown}" >> "$GITHUB_ENV"
+          echo "Debug signing SHA-256: ${DEBUG_SHA256:-unknown}"
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
 
+      - name: Record debug signing certificate summary
+        run: |
+          {
+            echo "## Aero7 Desktop v3.0.0 — Debug APK Signing Info"
+            echo "- **Source:** \`$DEBUG_KEY_SOURCE\`"
+            echo "- **SHA-256:** \`$DEBUG_SHA256\`"
+            if [ "$DEBUG_KEY_SOURCE" = "ephemeral_temp" ]; then
+              echo "- **Warning:** Ephemeral key generated. Configure \`DEBUG_KEYSTORE_BASE64\` secret so future builds install **in-place** without uninstalling."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: aero7-desktop-v2-debug-apk
+          name: aero7-desktop-v3-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build Signed Release APK (when secrets configured)
@@ -56,6 +82,9 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 -d > my-upload-key.jks
           export KEYSTORE_PATH="$(pwd)/my-upload-key.jks"
           ./gradlew :app:assembleRelease --stacktrace
+          RELEASE_SHA256="$(keytool -list -v -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" 2>/dev/null | awk -F'SHA256: ' '/SHA256:/{print $2; exit}')"
+          echo "RELEASE_SHA256=${RELEASE_SHA256:-unknown}" >> "$GITHUB_ENV"
+          echo "Release signing SHA-256: ${RELEASE_SHA256:-unknown}"
 
       - name: Upload Release APK artifact
         if: env.KEYSTORE_BASE64 != ''
@@ -63,7 +92,7 @@ jobs:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
         uses: actions/upload-artifact@v4
         with:
-          name: aero7-desktop-v2-release-apk
+          name: aero7-desktop-v3-release-apk
           path: app/build/outputs/apk/release/*.apk
 
       - name: Publish GitHub Release on tag push
@@ -75,7 +104,8 @@ jobs:
             app/build/outputs/apk/release/*.apk
           generate_release_notes: true
           body: |
-            ### In-Place Update Notes (v2.0.0)
+            ### In-Place Update Notes (v3.0.0 — Build 3, Windows 12 Horizon Edition)
             - Keeps `applicationId` (`com.aistudio.aero7desktop.qvxrmp`) identical for safe upgrade-over-existing-app installs.
-            - Incremented `versionCode = 2` and `versionName = "2.0.0"` with explicit non-destructive Room DB migration (`MIGRATION_1_2`).
-            - **Important:** Always sign release APKs with the **same keystore** configured via GitHub Secrets (`RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_PASSWORD`) so Android allows seamless in-place updates without losing user data.
+            - Incremented `versionCode = 3` and `versionName = "3.0.0"` with non-destructive Room DB migration (`MIGRATION_1_2`).
+            - **Debug APK signing source:** `${{ env.DEBUG_KEY_SOURCE }}` (SHA-256: `${{ env.DEBUG_SHA256 }}`).
+            - **Important:** To allow seamless in-place updates without uninstalling, configure a persistent `DEBUG_KEYSTORE_BASE64` secret (for debug builds) and/or `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_PASSWORD` (for release builds). Never commit keystores to Git.

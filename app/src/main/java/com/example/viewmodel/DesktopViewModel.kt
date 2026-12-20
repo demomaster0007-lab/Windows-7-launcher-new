@@ -9,8 +9,11 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppLaunchMode
+import com.example.data.AppLaunchResult
 import com.example.data.AppUsageEntity
 import com.example.data.ClipboardEntry
+import com.example.data.ConnectedDisplayInfo
 import com.example.data.ContextMenuState
 import com.example.data.DesktopAppId
 import com.example.data.DesktopDatabase
@@ -114,7 +117,20 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     val appUsage: StateFlow<List<AppUsageEntity>> = repository.appUsage
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    val freeformStatus: FreeformSupportStatus = SystemIntegration.getFreeformSupportStatus(context)
+    private val _freeformStatus = MutableStateFlow(SystemIntegration.getFreeformSupportStatus(context))
+    val freeformStatusFlow: StateFlow<FreeformSupportStatus> = _freeformStatus.asStateFlow()
+    val freeformStatus: FreeformSupportStatus get() = _freeformStatus.value
+
+    private val _connectedDisplays = MutableStateFlow(SystemIntegration.getConnectedDisplays(context))
+    val connectedDisplays: StateFlow<List<ConnectedDisplayInfo>> = _connectedDisplays.asStateFlow()
+
+    private val _lastLaunchResult = MutableStateFlow<AppLaunchResult?>(null)
+    val lastLaunchResult: StateFlow<AppLaunchResult?> = _lastLaunchResult.asStateFlow()
+
+    private val _desktopOverviewOpen = MutableStateFlow(false)
+    val desktopOverviewOpen: StateFlow<Boolean> = _desktopOverviewOpen.asStateFlow()
+
+    private var androidLaunchCascade = 0
 
     private val _trayFlyout = MutableStateFlow(TrayFlyout.NONE)
     val trayFlyout: StateFlow<TrayFlyout> = _trayFlyout.asStateFlow()
@@ -246,13 +262,33 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     fun dismissOverlays() {
         _startMenuOpen.value = false
         _appDrawerOpen.value = false
+        _desktopOverviewOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
         _contextMenu.value = null
         _altTabVisible.value = false
     }
 
+    fun toggleDesktopOverview() {
+        _startMenuOpen.value = false
+        _appDrawerOpen.value = false
+        _trayFlyout.value = TrayFlyout.NONE
+        _contextMenu.value = null
+        _altTabVisible.value = false
+        _desktopOverviewOpen.update { !it }
+    }
+
+    fun closeDesktopOverview() {
+        _desktopOverviewOpen.value = false
+    }
+
+    fun refreshFreeformStatus() {
+        _freeformStatus.value = SystemIntegration.getFreeformSupportStatus(context)
+        _connectedDisplays.value = SystemIntegration.getConnectedDisplays(context)
+    }
+
     fun toggleStartMenu() {
         _appDrawerOpen.value = false
+        _desktopOverviewOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
         _contextMenu.value = null
         _altTabVisible.value = false
@@ -261,6 +297,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     fun openAppDrawer() {
         _startMenuOpen.value = false
+        _desktopOverviewOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
         _contextMenu.value = null
         _appDrawerOpen.value = true
@@ -273,6 +310,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     fun toggleTrayFlyout(flyout: TrayFlyout) {
         _startMenuOpen.value = false
         _appDrawerOpen.value = false
+        _desktopOverviewOpen.value = false
         _contextMenu.value = null
         _trayFlyout.update { if (it == flyout) TrayFlyout.NONE else flyout }
     }
@@ -640,6 +678,19 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun restoreAllWindows() {
+        dismissOverlays()
+        _windows.update { list ->
+            list.map { w ->
+                if (w.workspace == _currentWorkspace.value) w.copy(isMinimized = false) else w
+            }
+        }
+        _activeWindowId.value = _windows.value
+            .filter { !it.isMinimized && it.workspace == _currentWorkspace.value }
+            .maxByOrNull { it.zIndex }?.id
+        persistSession()
+    }
+
     fun setAeroPeek(active: Boolean) {
         _aeroPeekActive.value = active
     }
@@ -855,18 +906,74 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun launchAndroidApp(app: InstalledAppInfo, forceFreeform: Boolean? = null) {
+        val mode = when (forceFreeform) {
+            true -> AppLaunchMode.FREEFORM
+            false -> AppLaunchMode.FULLSCREEN
+            null -> settings.value.preferredLaunchMode
+        }
+        launchAndroidAppWithMode(app, mode)
+    }
+
+    fun launchAndroidAppWithMode(app: InstalledAppInfo, mode: AppLaunchMode) {
         dismissOverlays()
-        val preferFreeform = forceFreeform ?: settings.value.launchAppsInFreeform
-        val (ok, nativeFreeform) = SystemIntegration.launchAndroidApp(context, app.packageName, preferFreeform)
-        if (!ok) {
+        val result = SystemIntegration.launchAndroidAppAdvanced(
+            context = context,
+            packageName = app.packageName,
+            mode = mode,
+            targetDisplayId = settings.value.launchDisplayId,
+            cascadeOffsetIndex = androidLaunchCascade++
+        )
+        _lastLaunchResult.value = result
+        refreshFreeformStatus()
+        if (!result.launched) {
             showToast("Cannot open ${app.label}")
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
             repository.recordAppLaunch(app.packageName, app.label)
         }
-        if (preferFreeform && !nativeFreeform) {
-            showToast("Opened ${app.label} (OEM may restrict floating mode; enable Freeform in Developer Options)")
+        when {
+            result.usedSplitScreen -> showToast("${app.label} → Split-Screen request sent")
+            result.usedFreeformBounds -> showToast("${app.label} → ${result.strategyUsed}")
+            else -> showToast("Opened ${app.label}")
+        }
+    }
+
+    fun extractZipArchiveFile(file: VirtualFileItem) {
+        viewModelScope.launch {
+            val zipFile = java.io.File(SystemIntegration.getDesktopRootDir(context), "Documents/${file.name}")
+            val extracted = withContext(Dispatchers.IO) {
+                SystemIntegration.extractZipTextEntries(zipFile)
+            }
+            if (extracted.isEmpty()) {
+                showToast("Archive contents not found on local disk")
+                return@launch
+            }
+            val folderName = file.name.removeSuffix(".zip") + " (Extracted)"
+            val targetPath = "${file.parentPath}\\$folderName"
+            repository.upsertFile(
+                VirtualFileItem(
+                    name = folderName,
+                    parentPath = file.parentPath,
+                    isDirectory = true,
+                    mimeType = "inode/directory",
+                    modifiedAt = System.currentTimeMillis()
+                )
+            )
+            extracted.forEach { (entryName, text) ->
+                repository.upsertFile(
+                    VirtualFileItem(
+                        name = entryName,
+                        parentPath = targetPath,
+                        isDirectory = false,
+                        mimeType = "text/plain",
+                        content = text,
+                        sizeBytes = text.toByteArray(Charsets.UTF_8).size.toLong(),
+                        modifiedAt = System.currentTimeMillis()
+                    )
+                )
+            }
+            showToast("Extracted ${extracted.size} file(s) to $folderName")
         }
     }
 
@@ -1311,27 +1418,31 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     fun resetSettingsToDefaults() {
         updateSettings { DesktopSettings() }
-        showToast("Restored Windows 7 Aero defaults")
+        showToast("Restored Windows 12 defaults")
     }
 
     fun getWallpaperDrawableName(): String {
         val s = settings.value
         return if (s.wallpaperSlideshow) {
-            when (_slideshowIndex.value % 5) {
-                0 -> "img_win11_bloom_light"
-                1 -> "img_win11_bloom_dark"
-                2 -> "img_wallpaper_aurora"
-                3 -> "img_wallpaper_meadow"
+            when (_slideshowIndex.value % 7) {
+                0 -> "img_win12_horizon_light"
+                1 -> "img_win12_horizon_dark"
+                2 -> "img_win11_bloom_light"
+                3 -> "img_win11_bloom_dark"
+                4 -> "img_wallpaper_aurora"
+                5 -> "img_wallpaper_meadow"
                 else -> "img_wallpaper_twilight"
             }
         } else {
             when (s.wallpaperPreset) {
+                WallpaperPreset.WIN12_LIGHT -> "img_win12_horizon_light"
+                WallpaperPreset.WIN12_DARK -> "img_win12_horizon_dark"
                 WallpaperPreset.BLOOM_LIGHT -> "img_win11_bloom_light"
                 WallpaperPreset.BLOOM_DARK -> "img_win11_bloom_dark"
                 WallpaperPreset.AURORA -> "img_wallpaper_aurora"
                 WallpaperPreset.MEADOW -> "img_wallpaper_meadow"
                 WallpaperPreset.TWILIGHT -> "img_wallpaper_twilight"
-                WallpaperPreset.CUSTOM -> if (s.themePreset.isDark) "img_win11_bloom_dark" else "img_win11_bloom_light"
+                WallpaperPreset.CUSTOM -> if (s.themePreset.isDark) "img_win12_horizon_dark" else "img_win12_horizon_light"
             }
         }
     }

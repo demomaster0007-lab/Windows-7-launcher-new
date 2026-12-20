@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.BatteryStd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SignalCellular4Bar
+import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
@@ -92,6 +93,7 @@ fun Windows7Taskbar(
     onShowWindowPreviews: (DesktopAppId) -> Unit,
     onSwipeUpAppDrawer: () -> Unit = {},
     onTaskbarLongPress: () -> Unit = {},
+    onOpenOverview: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -155,10 +157,18 @@ fun Windows7Taskbar(
         } else {
             Modifier.windowInsetsPadding(WindowInsets.navigationBars)
         }
+        val useFloatingDock = settings.floatingTaskbarDock && palette.isFluent
+        val dockShape = RoundedCornerShape(if (useFloatingDock) 16.dp else 0.dp)
         Box(
             modifier = modifier
                 .fillMaxWidth()
+                .then(insetMod)
+                .padding(horizontal = if (useFloatingDock) 10.dp else 0.dp, vertical = if (useFloatingDock) 6.dp else 0.dp)
+                .clip(dockShape)
                 .background(glassBg)
+                .then(
+                    if (useFloatingDock) Modifier.border(1.dp, topBorder, dockShape) else Modifier
+                )
                 .pointerInput(swipeThreshold) {
                     detectVerticalDragGestures(
                         onDragStart = { swipeAcc = 0f },
@@ -175,15 +185,16 @@ fun Windows7Taskbar(
                     onClick = {},
                     onLongClick = onTaskbarLongPress
                 )
-                .then(insetMod)
         ) {
-            Box(
-                modifier = Modifier
-                    .align(if (settings.taskbarPosition == TaskbarPosition.TOP) Alignment.BottomCenter else Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .background(topBorder)
-            )
+            if (!useFloatingDock) {
+                Box(
+                    modifier = Modifier
+                        .align(if (settings.taskbarPosition == TaskbarPosition.TOP) Alignment.BottomCenter else Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(topBorder)
+                )
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -191,15 +202,15 @@ fun Windows7Taskbar(
                     .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Main Start + Search + App Icons Cluster (Centered or Left-Aligned!)
+                // Main Start + Search + App Icons Cluster (Center / Left / Right!)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = if (settings.taskbarAlignment == TaskbarAlignment.CENTER) {
-                        Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
-                    } else {
-                        Arrangement.spacedBy(3.dp, Alignment.Start)
+                    horizontalArrangement = when (settings.taskbarAlignment) {
+                        TaskbarAlignment.CENTER -> Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
+                        TaskbarAlignment.LEFT -> Arrangement.spacedBy(3.dp, Alignment.Start)
+                        TaskbarAlignment.RIGHT -> Arrangement.spacedBy(3.dp, Alignment.End)
                     },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -232,6 +243,19 @@ fun Windows7Taskbar(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(Icons.Filled.Apps, contentDescription = "All Apps", tint = trayContentColor, modifier = Modifier.size(21.dp))
+                    }
+
+                    // Task View / Desktop Overview button
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Desktop overview", onClick = onOpenOverview)
+                            .testTag("taskbar_overview_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.ViewCarousel, contentDescription = "Task View", tint = trayContentColor, modifier = Modifier.size(20.dp))
                     }
 
                     // Optional Windows 11 Search icon/pill

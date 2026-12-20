@@ -39,6 +39,8 @@ enum class DesktopAppId(val title: String, val category: String, val isBuiltIn: 
 }
 
 enum class ThemePreset(val label: String, val isDark: Boolean = false, val isFluent: Boolean = false) {
+    WIN12_LIGHT("Windows 12 Light", false, true),
+    WIN12_DARK("Windows 12 Dark", true, true),
     FLUENT_LIGHT("Fluent Light (26H2)", false, true),
     FLUENT_DARK("Fluent Dark (26H2)", true, true),
     AERO("Classic Aero", false, false),
@@ -49,7 +51,7 @@ enum class ThemePreset(val label: String, val isDark: Boolean = false, val isFlu
 }
 
 enum class DesktopMode(val label: String, val subtitle: String) {
-    DESKTOP_WIN11("Desktop Mode", "Classic Windows 11 26H2 layout with floating windows"),
+    DESKTOP_WIN11("Desktop (Win 12)", "Next-gen Windows 12 Mica layout with floating windows"),
     TABLET("Tablet Mode", "Balanced spacing and larger touch targets"),
     TOUCH_FRIENDLY("Touch-Friendly", "Extra-large controls ideal for one-hand use"),
     PROFESSIONAL("Professional", "Compact high-density taskbar & crisp workspace")
@@ -57,10 +59,19 @@ enum class DesktopMode(val label: String, val subtitle: String) {
 
 enum class TaskbarAlignment(val label: String) {
     CENTER("Center"),
-    LEFT("Left")
+    LEFT("Left"),
+    RIGHT("Right")
+}
+
+enum class AppLaunchMode(val label: String, val shortLabel: String) {
+    FREEFORM("Freeform Floating Window", "Floating"),
+    SPLIT_SCREEN("Side-by-Side Split Screen", "Split"),
+    FULLSCREEN("Standard Fullscreen", "Full")
 }
 
 enum class WallpaperPreset(val label: String) {
+    WIN12_LIGHT("Horizon Light (Win 12)"),
+    WIN12_DARK("Horizon Dark (Win 12)"),
     BLOOM_LIGHT("Bloom Light (26H2)"),
     BLOOM_DARK("Bloom Dark (26H2)"),
     AURORA("Harmony Blue"),
@@ -225,17 +236,18 @@ data class UserProfile(
 )
 
 data class DesktopSettings(
-    val themePreset: ThemePreset = ThemePreset.FLUENT_LIGHT,
+    val themePreset: ThemePreset = ThemePreset.WIN12_LIGHT,
     val desktopMode: DesktopMode = DesktopMode.DESKTOP_WIN11,
     val taskbarAlignment: TaskbarAlignment = TaskbarAlignment.CENTER,
     val showTaskbarSearch: Boolean = true,
-    val wallpaperPreset: WallpaperPreset = WallpaperPreset.BLOOM_LIGHT,
+    val floatingTaskbarDock: Boolean = true,
+    val wallpaperPreset: WallpaperPreset = WallpaperPreset.WIN12_LIGHT,
     val customWallpaperUri: String = "",
     val wallpaperFit: WallpaperFit = WallpaperFit.FILL,
     val wallpaperSlideshow: Boolean = false,
     val glassColorHex: Long = 0xFF0067C0L,
-    val windowTransparency: Float = 0.90f,
-    val taskbarTransparency: Float = 0.86f,
+    val windowTransparency: Float = 0.88f,
+    val taskbarTransparency: Float = 0.84f,
     val taskbarPosition: TaskbarPosition = TaskbarPosition.BOTTOM,
     val taskbarAutoHide: Boolean = false,
     val taskbarLocked: Boolean = true,
@@ -266,11 +278,14 @@ data class DesktopSettings(
         DesktopAppId.TASK_MANAGER.name
     ).joinToString(","),
     val desktopResolutionLabel: String = "Native Auto",
-    val cursorStyle: String = "Fluent Default",
+    val cursorStyle: String = "Win 12 Fluent",
     val immersiveMode: Boolean = false,
     val launchAppsInFreeform: Boolean = true,
+    val preferredLaunchMode: AppLaunchMode = AppLaunchMode.FREEFORM,
+    val launchDisplayId: Int = 0,
     val swipeDrawerSensitivity: Float = 1.0f,
-    val brightnessPercent: Int = 80
+    val brightnessPercent: Int = 80,
+    val languageLabel: String = "English (System)"
 )
 
 data class InstalledAppInfo(
@@ -281,11 +296,32 @@ data class InstalledAppInfo(
     val lastLaunchedAt: Long = 0L
 )
 
+data class ConnectedDisplayInfo(
+    val displayId: Int,
+    val name: String,
+    val widthPx: Int,
+    val heightPx: Int,
+    val isDefault: Boolean
+)
+
 data class FreeformSupportStatus(
     val hasHardwareFeature: Boolean,
     val sdkSupportsFreeform: Boolean,
     val isInMultiWindowMode: Boolean,
+    val globalFreeformFlag: Int = -1,
+    val forceResizableFlag: Int = -1,
+    val hiddenApiSetterAccessible: Boolean = false,
+    val connectedDisplaysCount: Int = 1,
+    val manufacturerHint: String = "",
     val summary: String
+)
+
+data class AppLaunchResult(
+    val launched: Boolean,
+    val strategyUsed: String,
+    val usedFreeformBounds: Boolean,
+    val usedSplitScreen: Boolean,
+    val note: String
 )
 
 data class DeviceTelemetry(
@@ -356,6 +392,34 @@ data class AeroGlassPalette(
 fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
     val userTint = Color(settings.glassColorHex)
     return when (settings.themePreset) {
+        ThemePreset.WIN12_LIGHT -> AeroGlassPalette(
+            accentHex = userTint,
+            titleActive = Color(0xFFF4F7FC).copy(alpha = settings.windowTransparency.coerceIn(0.76f, 0.98f)),
+            titleInactive = Color(0xFFEAEFF7).copy(alpha = 0.88f),
+            border = Color(0xFFFFFFFF).copy(alpha = 0.72f),
+            contentBg = Color(0xFFFDFEFF),
+            sidebarBg = Color(0xFFF1F5FB),
+            textPrimary = Color(0xFF0F172A),
+            textSecondary = Color(0xFF475569),
+            isClassic = false,
+            isBasic = false,
+            isDark = false,
+            isFluent = true
+        )
+        ThemePreset.WIN12_DARK -> AeroGlassPalette(
+            accentHex = Color(0xFF60CDFF),
+            titleActive = Color(0xFF1A1F2B).copy(alpha = settings.windowTransparency.coerceIn(0.76f, 0.98f)),
+            titleInactive = Color(0xFF131722).copy(alpha = 0.90f),
+            border = Color(0xFFFFFFFF).copy(alpha = 0.16f),
+            contentBg = Color(0xFF171A21),
+            sidebarBg = Color(0xFF11141B),
+            textPrimary = Color(0xFFF1F5F9),
+            textSecondary = Color(0xFF94A3B8),
+            isClassic = false,
+            isBasic = false,
+            isDark = true,
+            isFluent = true
+        )
         ThemePreset.FLUENT_LIGHT -> AeroGlassPalette(
             accentHex = userTint,
             titleActive = Color(0xFFF3F6FA).copy(alpha = settings.windowTransparency.coerceIn(0.75f, 0.98f)),

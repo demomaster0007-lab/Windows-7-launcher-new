@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material.icons.filled.ViewList
@@ -118,7 +119,8 @@ fun FileExplorerApp(
     onPaste: (String) -> Unit,
     onImportExternalFile: (Uri, String, String, String) -> Unit,
     onOpenInApp: (DesktopAppId, String, String?) -> Unit,
-    onCreateZip: (List<String>, String) -> Unit = { _, _ -> }
+    onCreateZip: (List<String>, String) -> Unit = { _, _ -> },
+    onExtractZip: (VirtualFileItem) -> Unit = {}
 ) {
     val context = LocalContext.current
     var currentPath by remember(initialPath, isRecycleBinMode) {
@@ -327,6 +329,12 @@ fun FileExplorerApp(
                     if (selectedIds.size == 1) {
                         val single = displayedFiles.find { it.id == selectedIds.first() }
                         if (single != null) {
+                            if (single.mimeType == "application/zip" || single.name.endsWith(".zip", ignoreCase = true)) {
+                                ToolbarChip("Extract", Icons.Filled.Unarchive, palette) {
+                                    onExtractZip(single)
+                                    selectedIds = emptySet()
+                                }
+                            }
                             ToolbarChip("Rename", Icons.Filled.DriveFileRenameOutline, palette) {
                                 renameTarget = single
                                 renameText = single.name
@@ -649,6 +657,8 @@ private fun FileThumbnail(file: VirtualFileItem, size: androidx.compose.ui.unit.
     val lower = file.name.lowercase()
     when {
         file.isDirectory -> FolderGlyphIcon(size = size)
+        file.drawableName == "img_win12_horizon_light" -> Image(painterResource(R.drawable.img_win12_horizon_light), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
+        file.drawableName == "img_win12_horizon_dark" -> Image(painterResource(R.drawable.img_win12_horizon_dark), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_win11_bloom_light" -> Image(painterResource(R.drawable.img_win11_bloom_light), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_win11_bloom_dark" -> Image(painterResource(R.drawable.img_win11_bloom_dark), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_wallpaper_aurora" -> Image(painterResource(R.drawable.img_wallpaper_aurora), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))

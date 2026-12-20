@@ -1,32 +1,32 @@
 # Aero7 Desktop Launcher for Android
 
-A native Kotlin + Jetpack Compose **Windows 11 26H2 Fluent & Classic Aero Desktop Environment Launcher** for Android smartphones and tablets. Works 100% offline using local Room persistence with zero required accounts, ads, root access, or ADB setup.
+A native Kotlin + Jetpack Compose **Windows 12 Horizon, Windows 11 26H2 Fluent & Classic Aero Desktop Environment Launcher** for Android smartphones and tablets. Works 100% offline using local Room persistence with zero required accounts, ads, root access, or ADB setup.
 
-## What's New in v2.0.0 (Build 2)
+## What's New in v3.0.0 (Build 3 — Windows 12 Horizon Edition)
 
-- **Windows 11 26H2 Fluent Design**: New `Fluent Light` and `Fluent Dark` themes with **Bloom Light / Bloom Dark** wallpapers (all classic Windows 7 Aero themes remain available).
-- **Modern Acrylic Taskbar**: Centered or left-aligned Start button, optional Search pill, All Apps button, Quick Settings cluster, combined Notification Center + Calendar flyout, Show Desktop sliver, long-press taskbar menu, and swipe-up gesture to launch the App Drawer.
-- **Floating Windows 11 Start Menu**: Search bar, 4-column Pinned grid with reorder arrows, Recommended section, and All Apps list.
-- **Bottom-Swipe All Apps Drawer**: Swipe up from the taskbar to browse all installed Android apps with instant search, `Recent`/`Frequent` usage tracking, categories, long-press pin to desktop, and optional native **Freeform floating launch**.
-- **Android Freeform Caveat**: Freeform window launching uses standard Android `ActivityOptions` APIs without root or hidden services. Support varies by Android version and OEM; some manufacturers restrict third-party apps from floating unless enabled in **Developer Options**.
-- **Upgraded Window Manager**: Rounded Fluent corners, 8-edge/corner resize handles, Snap Layouts picker, and Top/Bottom half snapping.
-- **New Built-in Apps**: **PDF Viewer** (`PdfRenderer`), **Video Player** (`VideoView`), **Clock** (World Clock, Stopwatch, Timer), **Browser** shortcut, and **ZIP creation** in File Explorer.
-- **Desktop Modes & Controls**: Switch between `Desktop (Win 11)`, `Tablet`, `Touch Friendly`, and `Professional` presets. Adjust window-level brightness right from Quick Settings without requesting `WRITE_SETTINGS`.
+- **Windows 12 Horizon Design & Wallpapers**: New `Horizon Light` and `Horizon Dark` Mica/Acrylic themes and wallpapers (Windows 11 26H2 Bloom and Windows 7 Aero themes remain available).
+- **Floating Dock Taskbar**: Optional rounded floating dock with `Center`, `Left`, or `Right` alignment plus a dedicated **Task View / Desktop Overview** button.
+- **Task View / Desktop Overview**: View all open windows in the current workspace, restore or minimize all windows, close apps, and switch across 4 virtual workspaces.
+- **Improved Android Multi-Window Launching**: Fixed conflicting `FLAG_ACTIVITY_LAUNCH_ADJACENT` + `WINDOWING_MODE_FREEFORM` launch flags, isolated hidden-API calls so public `ActivityOptions.setLaunchBounds()` always runs, added official **Split-Screen** launch mode, external display targeting via `DisplayManager`, and a **Live Freeform Diagnostics** panel in Control Panel.
+- **File Explorer ZIP Extraction**: Extract `.zip` archives directly inside File Explorer (with Zip-Slip path safety) in addition to ZIP creation.
+
+### Honest Note on Android 15 / Realme UI Freeform Windows
+Aero7 Desktop uses official Android multi-window APIs without root, ADB, or intrusive Accessibility services. Even with **Developer Options → Enable freeform windows** turned on, some OEM skins (such as **Realme UI / ColorOS 15** on devices like the Realme P3x 5G) restrict unprivileged third-party launchers from forcing arbitrary external apps into floating freeform windows. When an OEM blocks third-party freeform, Aero7 Desktop reports the exact status in **Control Panel → Live Freeform Diagnostics** and supports official **Split-Screen** launch and full floating windows for all built-in desktop apps.
 
 See [CHANGELOG.md](CHANGELOG.md) for the complete version history.
 
-## Safe In-Place Updates (No Data Loss)
+## Safe In-Place Updates (No Uninstall Required)
 
 - `applicationId` stays **`com.aistudio.aero7desktop.qvxrmp`**.
-- `versionCode` incremented to `2` (`versionName = "2.0.0"`).
-- Room database uses an explicit, non-destructive **`MIGRATION_1_2`** (existing desktop icons, files, notes, gadgets, profiles, and settings are preserved).
-- When building release APKs, always use the **same signing keystore** so Android installs updates cleanly over the existing app.
+- `versionCode` incremented to `3` (`versionName = "3.0.0"`).
+- Room database keeps the explicit, non-destructive **`MIGRATION_1_2`** (existing desktop icons, files, notes, gadgets, profiles, and settings are preserved).
+- **Why updates previously asked to uninstall**: GitHub Actions was generating a new temporary `debug.keystore` on every build. Configure **`DEBUG_KEYSTORE_BASE64`** (and/or release keystore secrets below) in GitHub Secrets so every APK uses the exact same signing certificate SHA-256.
 
 ## Installing & Setting as Default Launcher
 
 1. Build or download the APK from GitHub Actions Artifacts / Releases.
-2. Install over your existing Aero7 Desktop build (or fresh install).
-3. Open **Control Panel -> Taskbar -> Default Home App** (or Android **Settings -> Apps -> Default apps -> Home app**) and choose **Aero7 Desktop** (optional; also runs as a regular app).
+2. Install over your existing Aero7 Desktop build (signed with the same key) or fresh install.
+3. Open **Control Panel → Taskbar → Default Home App** (or Android **Settings → Apps → Default apps → Home app**) and choose **Aero7 Desktop** (optional; also runs as a regular app).
 
 ## Hardware Keyboard Shortcuts
 
@@ -41,9 +41,10 @@ See [CHANGELOG.md](CHANGELOG.md) for the complete version history.
 
 ## GitHub Actions APK Build
 
-Push to `main` or `master` to automatically build and upload `aero7-desktop-v2-debug-apk`. Push a version tag (e.g., `v2.0.0`) to publish a GitHub Release with attached APK files.
+Push to `main` or `master` to automatically build and upload `aero7-desktop-v3-debug-apk`. Push a version tag (e.g., `v3.0.0`) to publish a GitHub Release with attached APK files and the exact signing SHA-256 fingerprint.
 
-To enable signed release APK builds, configure these GitHub repository secrets (never commit keystores to the repo):
+Configure these GitHub repository secrets (never commit keystores to the repo):
+- `DEBUG_KEYSTORE_BASE64` (keeps debug CI APKs updatable in-place without uninstalling)
 - `RELEASE_KEYSTORE_BASE64`
 - `RELEASE_STORE_PASSWORD`
 - `RELEASE_KEY_PASSWORD`

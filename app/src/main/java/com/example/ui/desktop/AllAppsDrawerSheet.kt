@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Splitscreen
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -63,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.AeroGlassPalette
+import com.example.data.AppLaunchMode
 import com.example.data.AppUsageEntity
 import com.example.data.FreeformSupportStatus
 import com.example.data.InstalledAppInfo
@@ -84,7 +86,10 @@ fun AllAppsDrawerOverlay(
     onLaunchApp: (InstalledAppInfo, Boolean) -> Unit,
     onPinToDesktop: (InstalledAppInfo) -> Unit,
     onRefresh: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onLaunchWithMode: (InstalledAppInfo, AppLaunchMode) -> Unit = { app, mode ->
+        onLaunchApp(app, mode == AppLaunchMode.FREEFORM)
+    }
 ) {
     val context = LocalContext.current
     var query by remember { mutableStateOf("") }
@@ -314,12 +319,17 @@ fun AllAppsDrawerOverlay(
                                 DropdownMenuItem(
                                     text = { Text("Open in Floating Window", fontSize = 12.sp) },
                                     leadingIcon = { Icon(Icons.Filled.PictureInPictureAlt, null, modifier = Modifier.size(16.dp)) },
-                                    onClick = { menuForPackage = null; onLaunchApp(app, true) }
+                                    onClick = { menuForPackage = null; onLaunchWithMode(app, AppLaunchMode.FREEFORM) }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Open in Split Screen", fontSize = 12.sp) },
+                                    leadingIcon = { Icon(Icons.Filled.Splitscreen, null, modifier = Modifier.size(16.dp)) },
+                                    onClick = { menuForPackage = null; onLaunchWithMode(app, AppLaunchMode.SPLIT_SCREEN) }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Open Fullscreen", fontSize = 12.sp) },
                                     leadingIcon = { Icon(Icons.Filled.OpenInNew, null, modifier = Modifier.size(16.dp)) },
-                                    onClick = { menuForPackage = null; onLaunchApp(app, false) }
+                                    onClick = { menuForPackage = null; onLaunchWithMode(app, AppLaunchMode.FULLSCREEN) }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Pin to Desktop", fontSize = 12.sp) },

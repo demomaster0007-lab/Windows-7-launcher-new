@@ -147,6 +147,10 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
     val slideshowIndex by viewModel.slideshowIndex.collectAsStateWithLifecycle()
     val appDrawerOpen by viewModel.appDrawerOpen.collectAsStateWithLifecycle()
     val appUsage by viewModel.appUsage.collectAsStateWithLifecycle()
+    val desktopOverviewOpen by viewModel.desktopOverviewOpen.collectAsStateWithLifecycle()
+    val freeformStatus by viewModel.freeformStatusFlow.collectAsStateWithLifecycle()
+    val connectedDisplays by viewModel.connectedDisplays.collectAsStateWithLifecycle()
+    val lastLaunchResult by viewModel.lastLaunchResult.collectAsStateWithLifecycle()
 
     val palette = remember(settings) { resolveGlassPalette(settings) }
     val activeProfile = remember(profiles) { profiles.find { it.isActive } ?: profiles.firstOrNull() ?: UserProfile() }
@@ -161,9 +165,10 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
     }
 
     // Android Back button acts naturally inside the desktop shell
-    BackHandler(enabled = appDrawerOpen || startMenuOpen || trayFlyout != TrayFlyout.NONE || contextMenu != null || altTabVisible || activeWindowId != null) {
+    BackHandler(enabled = desktopOverviewOpen || appDrawerOpen || startMenuOpen || trayFlyout != TrayFlyout.NONE || contextMenu != null || altTabVisible || activeWindowId != null) {
         when {
             contextMenu != null -> viewModel.hideContextMenu()
+            desktopOverviewOpen -> viewModel.closeDesktopOverview()
             appDrawerOpen -> viewModel.closeAppDrawer()
             startMenuOpen || trayFlyout != TrayFlyout.NONE || altTabVisible -> viewModel.dismissOverlays()
             previewAppId != null -> previewAppId = null
@@ -172,6 +177,8 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
     }
 
     val wallpaperRes = when (viewModel.getWallpaperDrawableName()) {
+        "img_win12_horizon_light" -> R.drawable.img_win12_horizon_light
+        "img_win12_horizon_dark" -> R.drawable.img_win12_horizon_dark
         "img_win11_bloom_light" -> R.drawable.img_win11_bloom_light
         "img_win11_bloom_dark" -> R.drawable.img_win11_bloom_dark
         "img_wallpaper_meadow" -> R.drawable.img_wallpaper_meadow
@@ -392,7 +399,10 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                             telemetry = telemetry,
                             settings = settings,
                             clipboardHistory = clipboardHistory,
-                            fileClipboard = fileClipboard
+                            fileClipboard = fileClipboard,
+                            freeformStatus = freeformStatus,
+                            connectedDisplays = connectedDisplays,
+                            lastLaunchResult = lastLaunchResult
                         )
                     }
                 }
@@ -453,11 +463,16 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                         onBrightnessChange = { pct -> viewModel.updateSettings { it.copy(brightnessPercent = pct) } },
                         onToggleTheme = {
                             viewModel.updateSettings {
+                                val nextDark = !palette.isDark
                                 it.copy(
-                                    themePreset = if (palette.isDark) ThemePreset.FLUENT_LIGHT else ThemePreset.FLUENT_DARK,
-                                    wallpaperPreset = if (it.wallpaperPreset == WallpaperPreset.BLOOM_LIGHT || it.wallpaperPreset == WallpaperPreset.BLOOM_DARK) {
-                                        if (palette.isDark) WallpaperPreset.BLOOM_LIGHT else WallpaperPreset.BLOOM_DARK
-                                    } else it.wallpaperPreset
+                                    themePreset = if (nextDark) ThemePreset.WIN12_DARK else ThemePreset.WIN12_LIGHT,
+                                    wallpaperPreset = when (it.wallpaperPreset) {
+                                        WallpaperPreset.WIN12_LIGHT, WallpaperPreset.WIN12_DARK ->
+                                            if (nextDark) WallpaperPreset.WIN12_DARK else WallpaperPreset.WIN12_LIGHT
+                                        WallpaperPreset.BLOOM_LIGHT, WallpaperPreset.BLOOM_DARK ->
+                                            if (nextDark) WallpaperPreset.BLOOM_DARK else WallpaperPreset.BLOOM_LIGHT
+                                        else -> it.wallpaperPreset
+                                    }
                                 )
                             }
                         },
@@ -530,14 +545,24 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                                 viewModel.hideContextMenu()
                             }
                             ContextMenuItem(
-                                if (settings.taskbarAlignment == TaskbarAlignment.CENTER) "Align Taskbar Left"
-                                else "Align Taskbar Center"
+                                when (settings.taskbarAlignment) {
+                                    TaskbarAlignment.CENTER -> "Align Taskbar Left"
+                                    TaskbarAlignment.LEFT -> "Align Taskbar Right"
+                                    TaskbarAlignment.RIGHT -> "Align Taskbar Center"
+                                }
                             ) {
                                 viewModel.updateSettings {
-                                    it.copy(
-                                        taskbarAlignment = if (it.taskbarAlignment == TaskbarAlignment.CENTER) TaskbarAlignment.LEFT else TaskbarAlignment.CENTER
-                                    )
+                                    val next = when (it.taskbarAlignment) {
+                                        TaskbarAlignment.CENTER -> TaskbarAlignment.LEFT
+                                        TaskbarAlignment.LEFT -> TaskbarAlignment.RIGHT
+                                        TaskbarAlignment.RIGHT -> TaskbarAlignment.CENTER
+                                    }
+                                    it.copy(taskbarAlignment = next)
                                 }
+                                viewModel.hideContextMenu()
+                            }
+                            ContextMenuItem(if (settings.floatingTaskbarDock) "Classic Full-Width Bar" else "Floating Dock Style") {
+                                viewModel.updateSettings { it.copy(floatingTaskbarDock = !it.floatingTaskbarDock) }
                                 viewModel.hideContextMenu()
                             }
                             ContextMenuItem(if (settings.showTaskbarSearch) "Hide Search Pill" else "Show Search Pill") {
@@ -545,6 +570,10 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                                 viewModel.hideContextMenu()
                             }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                            ContextMenuItem("Desktop Overview") {
+                                viewModel.hideContextMenu()
+                                viewModel.toggleDesktopOverview()
+                            }
                             ContextMenuItem("All Apps Drawer") {
                                 viewModel.hideContextMenu()
                                 viewModel.openAppDrawer()
@@ -677,6 +706,7 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                 onTaskbarLongPress = {
                     viewModel.showContextMenu(16f, 200f, targetIconId = null, isTaskbarMenu = true)
                 },
+                onOpenOverview = { viewModel.toggleDesktopOverview() },
                 modifier = mod
             )
         }
@@ -710,12 +740,34 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
             AllAppsDrawerOverlay(
                 installedApps = installedApps,
                 appUsage = appUsage,
-                freeformStatus = viewModel.freeformStatus,
+                freeformStatus = freeformStatus,
                 palette = palette,
                 onLaunchApp = { app, preferFreeform -> viewModel.launchAndroidApp(app, preferFreeform) },
+                onLaunchWithMode = { app, mode -> viewModel.launchAndroidAppWithMode(app, mode) },
                 onPinToDesktop = { viewModel.addAndroidAppToDesktop(it) },
                 onRefresh = { viewModel.refreshInstalledApps() },
                 onDismiss = { viewModel.closeAppDrawer() }
+            )
+        }
+
+        // --- 3b. Windows 12 Task View / Desktop Overview ---
+        AnimatedVisibility(
+            visible = desktopOverviewOpen,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            DesktopOverviewOverlay(
+                windows = windows,
+                currentWorkspace = currentWorkspace,
+                activeWindowId = activeWindowId,
+                palette = palette,
+                onSwitchWorkspace = { viewModel.switchWorkspace(it) },
+                onFocusWindow = { viewModel.focusWindow(it) },
+                onCloseWindow = { viewModel.closeWindow(it) },
+                onMinimizeAll = { viewModel.showDesktop() },
+                onRestoreAll = { viewModel.restoreAllWindows() },
+                onDismiss = { viewModel.closeDesktopOverview() }
             )
         }
 
@@ -807,7 +859,10 @@ private fun RenderWindowApp(
     telemetry: com.example.data.DeviceTelemetry,
     settings: com.example.data.DesktopSettings,
     clipboardHistory: List<com.example.data.ClipboardEntry>,
-    fileClipboard: com.example.data.FileClipboard
+    fileClipboard: com.example.data.FileClipboard,
+    freeformStatus: com.example.data.FreeformSupportStatus,
+    connectedDisplays: List<com.example.data.ConnectedDisplayInfo>,
+    lastLaunchResult: com.example.data.AppLaunchResult?
 ) {
     when (window.appId) {
         DesktopAppId.FILE_EXPLORER, DesktopAppId.COMPUTER, DesktopAppId.RECYCLE_BIN -> FileExplorerApp(
@@ -832,7 +887,8 @@ private fun RenderWindowApp(
             onPaste = { target -> viewModel.pasteFilesInto(target) },
             onImportExternalFile = { uri, name, mime, folder -> viewModel.addExternalMediaFile(uri, name, mime, folder) },
             onOpenInApp = { appId, title, fid -> viewModel.openWindow(appId, title, initialFileId = fid) },
-            onCreateZip = { ids, archiveName -> viewModel.createZipArchiveFromFiles(ids, archiveName) }
+            onCreateZip = { ids, archiveName -> viewModel.createZipArchiveFromFiles(ids, archiveName) },
+            onExtractZip = { file -> viewModel.extractZipArchiveFile(file) }
         )
 
         DesktopAppId.CONTROL_PANEL,
@@ -863,8 +919,11 @@ private fun RenderWindowApp(
             onImportJson = { viewModel.importBackupJson(it) },
             onResetDefaults = { viewModel.resetSettingsToDefaults() },
             onCopyBackup = { viewModel.copyTextToClipboard(it, "Aero7 Backup") },
-            freeformStatus = viewModel.freeformStatus,
-            onApplyDesktopMode = { viewModel.applyDesktopMode(it) }
+            freeformStatus = freeformStatus,
+            onApplyDesktopMode = { viewModel.applyDesktopMode(it) },
+            connectedDisplays = connectedDisplays,
+            lastLaunchResult = lastLaunchResult,
+            onRefreshDiagnostics = { viewModel.refreshFreeformStatus(); viewModel.showToast("Refreshed diagnostics") }
         )
 
         DesktopAppId.NOTEPAD -> NotepadApp(

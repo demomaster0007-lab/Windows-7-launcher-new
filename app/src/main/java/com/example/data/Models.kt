@@ -4,45 +4,65 @@ import androidx.compose.ui.graphics.Color
 import java.util.UUID
 
 enum class DesktopAppId(val title: String, val category: String, val isBuiltIn: Boolean = true) {
-    FILE_EXPLORER("Windows Explorer", "System"),
-    COMPUTER("Computer", "System"),
+    FILE_EXPLORER("File Explorer", "System"),
+    COMPUTER("This PC", "System"),
     RECYCLE_BIN("Recycle Bin", "System"),
     NETWORK("Network", "System"),
-    CONTROL_PANEL("Control Panel", "System"),
+    CONTROL_PANEL("Settings", "System"),
     PERSONALIZATION("Personalization", "System"),
     NOTEPAD("Notepad", "Accessories"),
-    WORDPAD("WordPad", "Accessories"),
+    WORDPAD("Document Viewer", "Accessories"),
     CALCULATOR("Calculator", "Accessories"),
     PAINT("Paint", "Accessories"),
     STICKY_NOTES("Sticky Notes", "Accessories"),
-    COMMAND_PROMPT("Command Prompt", "System Tools"),
+    COMMAND_PROMPT("Terminal", "System Tools"),
     TASK_MANAGER("Task Manager", "System Tools"),
-    MEDIA_PLAYER("Windows Media Player", "Media"),
-    PHOTO_VIEWER("Photo Viewer", "Media"),
+    MEDIA_PLAYER("Media Player", "Media"),
+    VIDEO_PLAYER("Video Player", "Media"),
+    PHOTO_VIEWER("Photos", "Media"),
+    PDF_VIEWER("PDF Viewer", "Productivity"),
+    BROWSER("Browser", "Internet"),
     SNIPPING_TOOL("Snipping Tool", "Accessories"),
     SOUND_RECORDER("Sound Recorder", "Accessories"),
     CHARACTER_MAP("Character Map", "System Tools"),
-    MAGNIFIER("Magnifier", "Ease of Access"),
+    MAGNIFIER("Display & Scale", "Ease of Access"),
     CALENDAR("Calendar", "Accessories"),
-    APPS_DRAWER("Installed Apps", "Programs"),
-    SYSTEM_PROPERTIES("System Properties", "System"),
-    DEVICES_PRINTERS("Devices and Printers", "System"),
-    HELP_SUPPORT("Help and Support", "System"),
-    DEFAULT_PROGRAMS("Default Programs", "System"),
-    DESKTOP_GADGETS("Desktop Gadgets", "System"),
-    CLIPBOARD_VIEWER("Clipboard History", "Accessories"),
+    CLOCK("Clock", "Accessories"),
+    APPS_DRAWER("All Apps", "Programs"),
+    SYSTEM_PROPERTIES("System Info", "System"),
+    DEVICES_PRINTERS("Devices", "System"),
+    HELP_SUPPORT("Tips & Help", "System"),
+    DEFAULT_PROGRAMS("Default Apps", "System"),
+    DESKTOP_GADGETS("Widgets", "System"),
+    CLIPBOARD_VIEWER("Clipboard", "Accessories"),
     GAMES("Games", "Games")
 }
 
-enum class ThemePreset(val label: String, val isDark: Boolean = false) {
-    AERO("Windows 7 Aero"),
-    BASIC("Windows 7 Basic"),
-    CLASSIC("Windows Classic"),
-    ULTIMATE_DARK("Ultimate Dark", true),
-    EMERALD("Aero Emerald")
+enum class ThemePreset(val label: String, val isDark: Boolean = false, val isFluent: Boolean = false) {
+    FLUENT_LIGHT("Fluent Light (26H2)", false, true),
+    FLUENT_DARK("Fluent Dark (26H2)", true, true),
+    AERO("Classic Aero", false, false),
+    BASIC("Basic Blue", false, false),
+    CLASSIC("Legacy Classic", false, false),
+    ULTIMATE_DARK("Obsidian Dark", true, true),
+    EMERALD("Mica Emerald", false, true)
+}
+
+enum class DesktopMode(val label: String, val subtitle: String) {
+    DESKTOP_WIN11("Desktop Mode", "Classic Windows 11 26H2 layout with floating windows"),
+    TABLET("Tablet Mode", "Balanced spacing and larger touch targets"),
+    TOUCH_FRIENDLY("Touch-Friendly", "Extra-large controls ideal for one-hand use"),
+    PROFESSIONAL("Professional", "Compact high-density taskbar & crisp workspace")
+}
+
+enum class TaskbarAlignment(val label: String) {
+    CENTER("Center"),
+    LEFT("Left")
 }
 
 enum class WallpaperPreset(val label: String) {
+    BLOOM_LIGHT("Bloom Light (26H2)"),
+    BLOOM_DARK("Bloom Dark (26H2)"),
     AURORA("Harmony Blue"),
     MEADOW("Alpine Meadow"),
     TWILIGHT("Twilight Aurora"),
@@ -64,8 +84,8 @@ enum class TaskbarPosition(val label: String) {
 
 enum class IconSizePreset(val label: String, val dpSize: Float, val cellWidth: Float, val cellHeight: Float) {
     SMALL("Small", 36f, 76f, 80f),
-    MEDIUM("Medium", 46f, 88f, 94f),
-    LARGE("Large", 58f, 102f, 110f)
+    MEDIUM("Medium", 44f, 86f, 92f),
+    LARGE("Large", 54f, 98f, 108f)
 }
 
 enum class IconSortMode(val label: String) {
@@ -93,6 +113,8 @@ enum class WindowSnapMode {
     NONE,
     LEFT,
     RIGHT,
+    TOP_HALF,
+    BOTTOM_HALF,
     TOP_LEFT,
     TOP_RIGHT,
     BOTTOM_LEFT,
@@ -104,27 +126,27 @@ enum class GadgetType(val label: String) {
     ANALOG_CLOCK("Analog Clock"),
     DIGITAL_CLOCK("Digital Clock"),
     CALENDAR("Calendar"),
-    SYSTEM_MONITOR("CPU & RAM Meter"),
-    BATTERY("Battery Monitor"),
+    SYSTEM_MONITOR("CPU & RAM"),
+    BATTERY("Battery Status"),
     WEATHER("Weather"),
-    NOTES("Sticky Note"),
-    SLIDESHOW("Photo Slideshow"),
-    MUSIC("Media Mini-Player"),
-    COUNTDOWN("Countdown Timer")
+    NOTES("Quick Notes"),
+    SLIDESHOW("Photo Feed"),
+    MUSIC("Media Controls"),
+    COUNTDOWN("Focus Timer")
 }
 
 enum class PowerAction(val label: String) {
     LOCK("Lock"),
-    SWITCH_USER("Switch user"),
+    SWITCH_USER("Switch profile"),
     SLEEP("Sleep"),
     RESTART("Restart"),
     SHUTDOWN("Shut down")
 }
 
 enum class SoundScheme(val label: String) {
-    WINDOWS_DEFAULT("Windows Default"),
-    SOFT_CHIME("Soft Chime"),
-    SILENT("No Sounds")
+    WINDOWS_DEFAULT("Fluent Chime"),
+    SOFT_CHIME("Subtle"),
+    SILENT("Silent")
 }
 
 data class DesktopWindow(
@@ -167,10 +189,10 @@ data class GadgetItem(
     val type: GadgetType,
     val xDp: Float = 180f,
     val yDp: Float = 24f,
-    val widthDp: Float = 158f,
-    val heightDp: Float = 158f,
-    val noteText: String = "Welcome to Aero7!\nDouble-tap icons or use the Start orb.",
-    val cityLabel: String = "Local Offline"
+    val widthDp: Float = 160f,
+    val heightDp: Float = 132f,
+    val noteText: String = "Welcome to Aero7 (26H2)!\nSwipe up from the bottom bar for All Apps.",
+    val cityLabel: String = "Offline"
 )
 
 data class VirtualFileItem(
@@ -198,19 +220,22 @@ data class UserProfile(
     val id: String = "default",
     val displayName: String = "Aero User",
     val avatarKey: String = "butterfly",
-    val pinHash: String = "", // empty = no PIN lock
+    val pinHash: String = "",
     val isActive: Boolean = true
 )
 
 data class DesktopSettings(
-    val themePreset: ThemePreset = ThemePreset.AERO,
-    val wallpaperPreset: WallpaperPreset = WallpaperPreset.AURORA,
+    val themePreset: ThemePreset = ThemePreset.FLUENT_LIGHT,
+    val desktopMode: DesktopMode = DesktopMode.DESKTOP_WIN11,
+    val taskbarAlignment: TaskbarAlignment = TaskbarAlignment.CENTER,
+    val showTaskbarSearch: Boolean = true,
+    val wallpaperPreset: WallpaperPreset = WallpaperPreset.BLOOM_LIGHT,
     val customWallpaperUri: String = "",
     val wallpaperFit: WallpaperFit = WallpaperFit.FILL,
     val wallpaperSlideshow: Boolean = false,
-    val glassColorHex: Long = 0xFF2B7DC4L,
-    val windowTransparency: Float = 0.86f,
-    val taskbarTransparency: Float = 0.82f,
+    val glassColorHex: Long = 0xFF0067C0L,
+    val windowTransparency: Float = 0.90f,
+    val taskbarTransparency: Float = 0.86f,
     val taskbarPosition: TaskbarPosition = TaskbarPosition.BOTTOM,
     val taskbarAutoHide: Boolean = false,
     val taskbarLocked: Boolean = true,
@@ -227,28 +252,40 @@ data class DesktopSettings(
     val powerPlan: String = "Balanced",
     val pinnedAppsCsv: String = listOf(
         DesktopAppId.FILE_EXPLORER.name,
-        DesktopAppId.MEDIA_PLAYER.name,
+        DesktopAppId.BROWSER.name,
         DesktopAppId.NOTEPAD.name,
-        DesktopAppId.CALCULATOR.name,
-        DesktopAppId.COMMAND_PROMPT.name
+        DesktopAppId.MEDIA_PLAYER.name,
+        DesktopAppId.CONTROL_PANEL.name
     ).joinToString(","),
     val startMenuRecentCsv: String = listOf(
         DesktopAppId.FILE_EXPLORER.name,
         DesktopAppId.NOTEPAD.name,
-        DesktopAppId.PAINT.name,
         DesktopAppId.CALCULATOR.name,
+        DesktopAppId.PDF_VIEWER.name,
         DesktopAppId.CONTROL_PANEL.name,
         DesktopAppId.TASK_MANAGER.name
     ).joinToString(","),
     val desktopResolutionLabel: String = "Native Auto",
-    val cursorStyle: String = "Aero Default",
-    val immersiveMode: Boolean = false
+    val cursorStyle: String = "Fluent Default",
+    val immersiveMode: Boolean = false,
+    val launchAppsInFreeform: Boolean = true,
+    val swipeDrawerSensitivity: Float = 1.0f,
+    val brightnessPercent: Int = 80
 )
 
 data class InstalledAppInfo(
     val packageName: String,
     val label: String,
-    val category: String = "Android App"
+    val category: String = "Productivity",
+    val launchCount: Int = 0,
+    val lastLaunchedAt: Long = 0L
+)
+
+data class FreeformSupportStatus(
+    val hasHardwareFeature: Boolean,
+    val sdkSupportsFreeform: Boolean,
+    val isInMultiWindowMode: Boolean,
+    val summary: String
 )
 
 data class DeviceTelemetry(
@@ -297,7 +334,8 @@ data class ContextMenuState(
     val xDp: Float,
     val yDp: Float,
     val targetIconId: String? = null,
-    val isDesktopMenu: Boolean = true
+    val isDesktopMenu: Boolean = true,
+    val isTaskbarMenu: Boolean = false
 )
 
 data class AeroGlassPalette(
@@ -311,12 +349,41 @@ data class AeroGlassPalette(
     val textSecondary: Color,
     val isClassic: Boolean,
     val isBasic: Boolean,
-    val isDark: Boolean
+    val isDark: Boolean,
+    val isFluent: Boolean
 )
 
 fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
     val userTint = Color(settings.glassColorHex)
     return when (settings.themePreset) {
+        ThemePreset.FLUENT_LIGHT -> AeroGlassPalette(
+            accentHex = userTint,
+            titleActive = Color(0xFFF3F6FA).copy(alpha = settings.windowTransparency.coerceIn(0.75f, 0.98f)),
+            titleInactive = Color(0xFFE9EEF4).copy(alpha = 0.88f),
+            border = Color(0xFF94A3B8).copy(alpha = 0.45f),
+            contentBg = Color(0xFFFFFFFF),
+            sidebarBg = Color(0xFFF3F5F8),
+            textPrimary = Color(0xFF18181B),
+            textSecondary = Color(0xFF52525B),
+            isClassic = false,
+            isBasic = false,
+            isDark = false,
+            isFluent = true
+        )
+        ThemePreset.FLUENT_DARK -> AeroGlassPalette(
+            accentHex = Color(0xFF60CDFF),
+            titleActive = Color(0xFF1E222A).copy(alpha = settings.windowTransparency.coerceIn(0.75f, 0.98f)),
+            titleInactive = Color(0xFF181B22).copy(alpha = 0.90f),
+            border = Color(0xFFFFFFFF).copy(alpha = 0.14f),
+            contentBg = Color(0xFF202024),
+            sidebarBg = Color(0xFF18181C),
+            textPrimary = Color(0xFFF4F4F5),
+            textSecondary = Color(0xFFA1A1AA),
+            isClassic = false,
+            isBasic = false,
+            isDark = true,
+            isFluent = true
+        )
         ThemePreset.AERO -> AeroGlassPalette(
             accentHex = userTint,
             titleActive = userTint.copy(alpha = settings.windowTransparency.coerceIn(0.45f, 0.96f)),
@@ -328,7 +395,8 @@ fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
             textSecondary = Color(0xFF4B5563),
             isClassic = false,
             isBasic = false,
-            isDark = false
+            isDark = false,
+            isFluent = false
         )
         ThemePreset.BASIC -> AeroGlassPalette(
             accentHex = Color(0xFF6D9CC8),
@@ -341,7 +409,8 @@ fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
             textSecondary = Color(0xFF475569),
             isClassic = false,
             isBasic = true,
-            isDark = false
+            isDark = false,
+            isFluent = false
         )
         ThemePreset.CLASSIC -> AeroGlassPalette(
             accentHex = Color(0xFF0A246A),
@@ -354,7 +423,8 @@ fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
             textSecondary = Color(0xFF404040),
             isClassic = true,
             isBasic = false,
-            isDark = false
+            isDark = false,
+            isFluent = false
         )
         ThemePreset.ULTIMATE_DARK -> AeroGlassPalette(
             accentHex = userTint,
@@ -367,41 +437,43 @@ fun resolveGlassPalette(settings: DesktopSettings): AeroGlassPalette {
             textSecondary = Color(0xFF94A3B8),
             isClassic = false,
             isBasic = false,
-            isDark = true
+            isDark = true,
+            isFluent = true
         )
         ThemePreset.EMERALD -> AeroGlassPalette(
             accentHex = Color(0xFF0F766E),
-            titleActive = Color(0xFF0F766E).copy(alpha = settings.windowTransparency.coerceIn(0.5f, 0.95f)),
-            titleInactive = Color(0xFF476967).copy(alpha = 0.72f),
-            border = Color(0xFF2DD4BF).copy(alpha = 0.7f),
-            contentBg = Color(0xFFF4FBF9),
-            sidebarBg = Color(0xFFE6F5F1),
+            titleActive = Color(0xFFEBF7F4).copy(alpha = settings.windowTransparency.coerceIn(0.75f, 0.96f)),
+            titleInactive = Color(0xFFDDECE8).copy(alpha = 0.85f),
+            border = Color(0xFF0D9488).copy(alpha = 0.45f),
+            contentBg = Color(0xFFF8FCFB),
+            sidebarBg = Color(0xFFEDF6F3),
             textPrimary = Color(0xFF0F172A),
             textSecondary = Color(0xFF475569),
             isClassic = false,
             isBasic = false,
-            isDark = false
+            isDark = false,
+            isFluent = true
         )
     }
 }
 
 val GlassColorSwatches = listOf(
+    "Fluent Blue" to 0xFF0067C0L,
     "Sky" to 0xFF2B7DC4L,
-    "Twilight" to 0xFF3F51B5L,
-    "Sea" to 0xFF0D9488L,
-    "Lime" to 0xFF4D9E2AL,
-    "Sun" to 0xFFD97706L,
-    "Ruby" to 0xFFC62828L,
-    "Orchid" to 0xFF7B3FA0L,
-    "Frost" to 0xFF546E7AL,
-    "Slate" to 0xFF1F2937L
+    "Indigo" to 0xFF4F46E5L,
+    "Teal" to 0xFF0D9488L,
+    "Emerald" to 0xFF059669L,
+    "Amber" to 0xFFD97706L,
+    "Crimson" to 0xFFC42B1CL,
+    "Plum" to 0xFF7E22CEL,
+    "Graphite" to 0xFF334155L
 )
 
 val StickyNoteColors = listOf(
-    0xFFFFF49EL, // Yellow
-    0xFFC5F2C7L, // Green
-    0xFFC7E6FFL, // Blue
-    0xFFFFD6E0L, // Pink
-    0xFFE5D4FFL, // Purple
-    0xFFF5F5F5L  // White
+    0xFFFFF49EL,
+    0xFFC5F2C7L,
+    0xFFC7E6FFL,
+    0xFFFFD6E0L,
+    0xFFE5D4FFL,
+    0xFFF5F5F5L
 )

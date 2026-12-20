@@ -11,11 +11,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -32,9 +31,12 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.StickyNote2
@@ -60,19 +62,49 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.DesktopAppId
 import com.example.data.SystemIntegration
 
 /**
- * Iconic gleaming Windows 7 Start Orb rendered with multi-layer Aero glass gradients
- * and curved four-pane emblem.
+ * Clean, modern Fluent 4-square grid Start button inspired by Windows 11 26H2.
+ * Original geometric mark — uses crisp gradient tiles without trademarked logos.
+ */
+@Composable
+fun FluentStartButtonIcon(
+    modifier: Modifier = Modifier,
+    size: Dp = 26.dp,
+    isPressed: Boolean = false
+) {
+    Canvas(modifier = modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val gap = w * 0.08f
+        val tileW = (w - gap) / 2f
+        val tileH = (h - gap) / 2f
+        val rad = CornerRadius(w * 0.08f)
+
+        val c1 = if (isPressed) Color(0xFF005FB8) else Color(0xFF2899F5)
+        val c2 = if (isPressed) Color(0xFF0078D4) else Color(0xFF0078D4)
+        val c3 = if (isPressed) Color(0xFF004C97) else Color(0xFF005FB8)
+        val c4 = if (isPressed) Color(0xFF003B73) else Color(0xFF004E98)
+
+        drawRoundRect(c1, Offset(0f, 0f), Size(tileW, tileH), rad)
+        drawRoundRect(c2, Offset(tileW + gap, 0f), Size(tileW, tileH), rad)
+        drawRoundRect(c3, Offset(0f, tileH + gap), Size(tileW, tileH), rad)
+        drawRoundRect(c4, Offset(tileW + gap, tileH + gap), Size(tileW, tileH), rad)
+    }
+}
+
+/**
+ * Classic Windows 7 glossy Start Orb kept for Classic Aero theme users.
  */
 @Composable
 fun Windows7StartOrb(
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = 42.dp,
     isPressed: Boolean = false
 ) {
     Canvas(modifier = modifier.size(size)) {
@@ -80,7 +112,6 @@ fun Windows7StartOrb(
         val cx = this.size.width / 2f
         val cy = this.size.height / 2f
 
-        // Outer metallic ring glow
         drawCircle(
             brush = Brush.radialGradient(
                 colors = if (isPressed) {
@@ -93,23 +124,14 @@ fun Windows7StartOrb(
             ),
             radius = r
         )
-
-        // Inner orb body
         drawCircle(
             brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0xFF56B8F5),
-                    Color(0xFF0E6BA8),
-                    Color(0xFF062C54),
-                    Color(0xFF0E80C8)
-                ),
+                colors = listOf(Color(0xFF56B8F5), Color(0xFF0E6BA8), Color(0xFF062C54), Color(0xFF0E80C8)),
                 startY = cy - r * 0.9f,
                 endY = cy + r * 0.9f
             ),
             radius = r * 0.88f
         )
-
-        // Four wavy colored glass panes
         val pw = r * 0.36f
         val ph = r * 0.32f
         val gap = r * 0.08f
@@ -117,11 +139,9 @@ fun Windows7StartOrb(
         drawPane(Offset(cx + gap * 0.5f, cy - ph - gap * 0.5f + r * 0.04f), pw, ph, Color(0xFF8BE234), Color(0xFF3C9B14))
         drawPane(Offset(cx - pw - gap * 0.5f, cy + gap * 0.5f), pw, ph, Color(0xFF38C9FF), Color(0xFF0277BD))
         drawPane(Offset(cx + gap * 0.5f, cy + gap * 0.5f + r * 0.04f), pw, ph, Color(0xFFFFDD33), Color(0xFFF59E0B))
-
-        // Glossy top crescent reflection
         drawArc(
             brush = Brush.verticalGradient(
-                colors = listOf(Color.White.copy(alpha = 0.72f), Color.White.copy(alpha = 0.05f)),
+                colors = listOf(Color.White.copy(alpha = 0.65f), Color.White.copy(alpha = 0.05f)),
                 startY = cy - r * 0.88f,
                 endY = cy
             ),
@@ -161,26 +181,24 @@ fun AeroAppIcon(
     modifier: Modifier = Modifier
 ) {
     val (bgColors, icon) = remember(appId) { aeroIconStyle(appId) }
-    val shape = RoundedCornerShape(size * 0.22f)
+    val shape = RoundedCornerShape(size * 0.24f)
     Box(
         modifier = modifier
             .size(size)
-            .shadow(elevation = 3.dp, shape = shape, clip = false)
+            .shadow(elevation = 2.dp, shape = shape, clip = false)
             .clip(shape)
             .background(Brush.verticalGradient(bgColors))
-            .border(1.dp, Color.White.copy(alpha = 0.55f), shape),
+            .border(0.7.dp, Color.White.copy(alpha = 0.45f), shape),
         contentAlignment = Alignment.Center
     ) {
-        // Glossy top sheen classic to Windows 7 icons
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to Color.White.copy(alpha = 0.42f),
-                        0.45f to Color.White.copy(alpha = 0.08f),
-                        0.46f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.16f)
+                        0f to Color.White.copy(alpha = 0.24f),
+                        0.45f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.14f)
                     )
                 )
         )
@@ -188,40 +206,44 @@ fun AeroAppIcon(
             imageVector = icon,
             contentDescription = appId.title,
             tint = Color.White,
-            modifier = Modifier.size(size * 0.58f)
+            modifier = Modifier.size(size * 0.56f)
         )
     }
 }
 
 private fun aeroIconStyle(appId: DesktopAppId): Pair<List<Color>, ImageVector> = when (appId) {
-    DesktopAppId.FILE_EXPLORER -> listOf(Color(0xFFFCD34D), Color(0xFFD97706)) to Icons.Filled.Folder
-    DesktopAppId.COMPUTER -> listOf(Color(0xFF38BDF8), Color(0xFF0369A1)) to Icons.Filled.Computer
-    DesktopAppId.RECYCLE_BIN -> listOf(Color(0xFF94A3B8), Color(0xFF475569)) to Icons.Filled.Delete
-    DesktopAppId.NETWORK -> listOf(Color(0xFF2DD4BF), Color(0xFF0F766E)) to Icons.Filled.Language
-    DesktopAppId.CONTROL_PANEL -> listOf(Color(0xFF60A5FA), Color(0xFF1D4ED8)) to Icons.Filled.Tune
-    DesktopAppId.PERSONALIZATION -> listOf(Color(0xFFC084FC), Color(0xFF7E22CE)) to Icons.Filled.Palette
-    DesktopAppId.NOTEPAD -> listOf(Color(0xFF7DD3FC), Color(0xFF0284C7)) to Icons.Filled.Description
-    DesktopAppId.WORDPAD -> listOf(Color(0xFF818CF8), Color(0xFF4338CA)) to Icons.Filled.EditNote
-    DesktopAppId.CALCULATOR -> listOf(Color(0xFF64748B), Color(0xFF1E293B)) to Icons.Filled.Calculate
-    DesktopAppId.PAINT -> listOf(Color(0xFFFB7185), Color(0xFFBE123C)) to Icons.Filled.Brush
-    DesktopAppId.STICKY_NOTES -> listOf(Color(0xFFFDE047), Color(0xFFCA8A04)) to Icons.Filled.StickyNote2
-    DesktopAppId.COMMAND_PROMPT -> listOf(Color(0xFF334155), Color(0xFF0F172A)) to Icons.Filled.Terminal
-    DesktopAppId.TASK_MANAGER -> listOf(Color(0xFF34D399), Color(0xFF047857)) to Icons.Filled.MonitorHeart
-    DesktopAppId.MEDIA_PLAYER -> listOf(Color(0xFFFB923C), Color(0xFF0284C7)) to Icons.Filled.PlayCircle
-    DesktopAppId.PHOTO_VIEWER -> listOf(Color(0xFF38BDF8), Color(0xFF2563EB)) to Icons.Filled.Image
-    DesktopAppId.SNIPPING_TOOL -> listOf(Color(0xFFF472B6), Color(0xFFDB2777)) to Icons.Filled.PhotoCamera
+    DesktopAppId.FILE_EXPLORER -> listOf(Color(0xFFF5B82E), Color(0xFFD98A00)) to Icons.Filled.Folder
+    DesktopAppId.COMPUTER -> listOf(Color(0xFF0EA5E9), Color(0xFF0369A1)) to Icons.Filled.Computer
+    DesktopAppId.RECYCLE_BIN -> listOf(Color(0xFF64748B), Color(0xFF334155)) to Icons.Filled.Delete
+    DesktopAppId.NETWORK -> listOf(Color(0xFF14B8A6), Color(0xFF0F766E)) to Icons.Filled.Language
+    DesktopAppId.CONTROL_PANEL -> listOf(Color(0xFF475569), Color(0xFF1E293B)) to Icons.Filled.Settings
+    DesktopAppId.PERSONALIZATION -> listOf(Color(0xFF8B5CF6), Color(0xFF5B21B6)) to Icons.Filled.Palette
+    DesktopAppId.NOTEPAD -> listOf(Color(0xFF38BDF8), Color(0xFF0284C7)) to Icons.Filled.Description
+    DesktopAppId.WORDPAD -> listOf(Color(0xFF3B82F6), Color(0xFF1D4ED8)) to Icons.Filled.EditNote
+    DesktopAppId.CALCULATOR -> listOf(Color(0xFF475569), Color(0xFF1E293B)) to Icons.Filled.Calculate
+    DesktopAppId.PAINT -> listOf(Color(0xFFEC4899), Color(0xFFBE185D)) to Icons.Filled.Brush
+    DesktopAppId.STICKY_NOTES -> listOf(Color(0xFFFACC15), Color(0xFFCA8A04)) to Icons.Filled.StickyNote2
+    DesktopAppId.COMMAND_PROMPT -> listOf(Color(0xFF27272A), Color(0xFF09090B)) to Icons.Filled.Terminal
+    DesktopAppId.TASK_MANAGER -> listOf(Color(0xFF10B981), Color(0xFF047857)) to Icons.Filled.MonitorHeart
+    DesktopAppId.MEDIA_PLAYER -> listOf(Color(0xFFF97316), Color(0xFFEA580C)) to Icons.Filled.PlayCircle
+    DesktopAppId.VIDEO_PLAYER -> listOf(Color(0xFF6366F1), Color(0xFF4338CA)) to Icons.Filled.Movie
+    DesktopAppId.PHOTO_VIEWER -> listOf(Color(0xFF0284C7), Color(0xFF1D4ED8)) to Icons.Filled.Image
+    DesktopAppId.PDF_VIEWER -> listOf(Color(0xFFDC2626), Color(0xFF991B1B)) to Icons.Filled.PictureAsPdf
+    DesktopAppId.BROWSER -> listOf(Color(0xFF0EA5E9), Color(0xFF0067C0)) to Icons.Filled.Public
+    DesktopAppId.SNIPPING_TOOL -> listOf(Color(0xFF06B6D4), Color(0xFF0E7490)) to Icons.Filled.PhotoCamera
     DesktopAppId.SOUND_RECORDER -> listOf(Color(0xFFEF4444), Color(0xFF991B1B)) to Icons.Filled.Mic
-    DesktopAppId.CHARACTER_MAP -> listOf(Color(0xFFA78BFA), Color(0xFF6D28D9)) to Icons.Filled.TextFields
-    DesktopAppId.MAGNIFIER -> listOf(Color(0xFF22D3EE), Color(0xFF0E7490)) to Icons.Filled.ZoomIn
-    DesktopAppId.CALENDAR -> listOf(Color(0xFF60A5FA), Color(0xFF1E40AF)) to Icons.Filled.CalendarMonth
-    DesktopAppId.APPS_DRAWER -> listOf(Color(0xFF4ADE80), Color(0xFF15803D)) to Icons.Filled.Apps
+    DesktopAppId.CHARACTER_MAP -> listOf(Color(0xFF8B5CF6), Color(0xFF6D28D9)) to Icons.Filled.TextFields
+    DesktopAppId.MAGNIFIER -> listOf(Color(0xFF06B6D4), Color(0xFF0E7490)) to Icons.Filled.ZoomIn
+    DesktopAppId.CALENDAR -> listOf(Color(0xFF2563EB), Color(0xFF1E40AF)) to Icons.Filled.CalendarMonth
+    DesktopAppId.CLOCK -> listOf(Color(0xFF0F172A), Color(0xFF334155)) to Icons.Filled.AccessTime
+    DesktopAppId.APPS_DRAWER -> listOf(Color(0xFF0284C7), Color(0xFF0369A1)) to Icons.Filled.Apps
     DesktopAppId.SYSTEM_PROPERTIES -> listOf(Color(0xFF3B82F6), Color(0xFF1E3A8A)) to Icons.Filled.Info
-    DesktopAppId.DEVICES_PRINTERS -> listOf(Color(0xFF94A3B8), Color(0xFF334155)) to Icons.Filled.Devices
-    DesktopAppId.HELP_SUPPORT -> listOf(Color(0xFF38BDF8), Color(0xFF0284C7)) to Icons.Filled.Help
-    DesktopAppId.DEFAULT_PROGRAMS -> listOf(Color(0xFF60A5FA), Color(0xFF0369A1)) to Icons.Filled.Settings
-    DesktopAppId.DESKTOP_GADGETS -> listOf(Color(0xFFFBBF24), Color(0xFFB45309)) to Icons.Filled.Widgets
-    DesktopAppId.CLIPBOARD_VIEWER -> listOf(Color(0xFF2DD4BF), Color(0xFF0D9488)) to Icons.Filled.ContentPaste
-    DesktopAppId.GAMES -> listOf(Color(0xFF8B5CF6), Color(0xFF4C1D95)) to Icons.Filled.SportsEsports
+    DesktopAppId.DEVICES_PRINTERS -> listOf(Color(0xFF64748B), Color(0xFF334155)) to Icons.Filled.Devices
+    DesktopAppId.HELP_SUPPORT -> listOf(Color(0xFF0EA5E9), Color(0xFF0284C7)) to Icons.Filled.Help
+    DesktopAppId.DEFAULT_PROGRAMS -> listOf(Color(0xFF475569), Color(0xFF1E293B)) to Icons.Filled.Tune
+    DesktopAppId.DESKTOP_GADGETS -> listOf(Color(0xFF0EA5E9), Color(0xFF0284C7)) to Icons.Filled.Widgets
+    DesktopAppId.CLIPBOARD_VIEWER -> listOf(Color(0xFF14B8A6), Color(0xFF0D9488)) to Icons.Filled.ContentPaste
+    DesktopAppId.GAMES -> listOf(Color(0xFF7C3AED), Color(0xFF4C1D95)) to Icons.Filled.SportsEsports
 }
 
 @Composable
@@ -250,7 +272,7 @@ fun AndroidPackageIcon(
             contentScale = ContentScale.Fit,
             modifier = modifier
                 .size(size)
-                .clip(RoundedCornerShape(size * 0.2f))
+                .clip(RoundedCornerShape(size * 0.22f))
         )
     } else {
         AeroAppIcon(appId = DesktopAppId.APPS_DRAWER, size = size, modifier = modifier)
@@ -262,33 +284,29 @@ fun FolderGlyphIcon(size: Dp = 40.dp, modifier: Modifier = Modifier) {
     Canvas(modifier = modifier.size(size)) {
         val w = this.size.width
         val h = this.size.height
-        // Back tab
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFD97706))),
+            brush = Brush.verticalGradient(listOf(Color(0xFFFCD34D), Color(0xFFD98A00))),
             topLeft = Offset(w * 0.06f, h * 0.16f),
             size = Size(w * 0.42f, h * 0.22f),
-            cornerRadius = CornerRadius(w * 0.06f)
+            cornerRadius = CornerRadius(w * 0.07f)
         )
-        // Folder back
         drawRoundRect(
             brush = Brush.verticalGradient(listOf(Color(0xFFFBBF24), Color(0xFFB45309))),
             topLeft = Offset(w * 0.06f, h * 0.24f),
             size = Size(w * 0.88f, h * 0.62f),
-            cornerRadius = CornerRadius(w * 0.08f)
+            cornerRadius = CornerRadius(w * 0.09f)
         )
-        // White paper sheets inside
         drawRoundRect(
             color = Color.White.copy(alpha = 0.92f),
             topLeft = Offset(w * 0.16f, h * 0.30f),
             size = Size(w * 0.68f, h * 0.40f),
             cornerRadius = CornerRadius(w * 0.03f)
         )
-        // Front glossy flap
         drawRoundRect(
-            brush = Brush.verticalGradient(listOf(Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFD97706))),
+            brush = Brush.verticalGradient(listOf(Color(0xFFFDE047), Color(0xFFF59E0B), Color(0xFFD97706))),
             topLeft = Offset(w * 0.05f, h * 0.38f),
             size = Size(w * 0.90f, h * 0.50f),
-            cornerRadius = CornerRadius(w * 0.08f)
+            cornerRadius = CornerRadius(w * 0.09f)
         )
     }
 }
@@ -296,20 +314,20 @@ fun FolderGlyphIcon(size: Dp = 40.dp, modifier: Modifier = Modifier) {
 @Composable
 fun UserAvatarImage(
     drawableRes: Int,
-    size: Dp = 56.dp,
+    size: Dp = 52.dp,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .shadow(4.dp, RoundedCornerShape(8.dp))
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color.White.copy(alpha = 0.6f))
+            .shadow(3.dp, RoundedCornerShape(size * 0.5f))
+            .clip(RoundedCornerShape(size * 0.5f))
+            .background(Color.White.copy(alpha = 0.5f))
             .padding(2.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(size * 0.5f))
     ) {
         Image(
-            painter = androidx.compose.ui.res.painterResource(id = drawableRes),
+            painter = painterResource(id = drawableRes),
             contentDescription = "User profile picture",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()

@@ -64,13 +64,16 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.AeroGlassPalette
 import com.example.data.DesktopAppId
+import com.example.data.DesktopMode
 import com.example.data.DesktopSettings
 import com.example.data.DeviceTelemetry
+import com.example.data.FreeformSupportStatus
 import com.example.data.GadgetType
 import com.example.data.GlassColorSwatches
 import com.example.data.IconSizePreset
 import com.example.data.SoundScheme
 import com.example.data.SystemIntegration
+import com.example.data.TaskbarAlignment
 import com.example.data.TaskbarPosition
 import com.example.data.ThemePreset
 import com.example.data.UserProfile
@@ -105,7 +108,9 @@ fun ControlPanelApp(
     onExportJson: () -> String,
     onImportJson: (String) -> Boolean,
     onResetDefaults: () -> Unit,
-    onCopyBackup: (String) -> Unit
+    onCopyBackup: (String) -> Unit,
+    freeformStatus: FreeformSupportStatus = SystemIntegration.getFreeformSupportStatus(LocalContext.current),
+    onApplyDesktopMode: (DesktopMode) -> Unit = {}
 ) {
     var section by remember(initialSection) { mutableStateOf(initialSection) }
     val context = LocalContext.current
@@ -222,13 +227,15 @@ fun ControlPanelApp(
                                             .height(44.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(
-                                                when (preset) {
-                                                    ThemePreset.AERO -> Color(0xFF2B7DC4)
-                                                    ThemePreset.BASIC -> Color(0xFFB3CCE6)
-                                                    ThemePreset.CLASSIC -> Color(0xFF0A246A)
-                                                    ThemePreset.ULTIMATE_DARK -> Color(0xFF0F172A)
-                                                    ThemePreset.EMERALD -> Color(0xFF0F766E)
-                                                }
+                                                    when (preset) {
+                                                        ThemePreset.FLUENT_LIGHT -> Color(0xFFDBEAFE)
+                                                        ThemePreset.FLUENT_DARK -> Color(0xFF18181B)
+                                                        ThemePreset.AERO -> Color(0xFF2B7DC4)
+                                                        ThemePreset.BASIC -> Color(0xFFB3CCE6)
+                                                        ThemePreset.CLASSIC -> Color(0xFF0A246A)
+                                                        ThemePreset.ULTIMATE_DARK -> Color(0xFF0F172A)
+                                                        ThemePreset.EMERALD -> Color(0xFF0F766E)
+                                                    }
                                             )
                                     )
                                     Spacer(Modifier.height(4.dp))
@@ -238,7 +245,17 @@ fun ControlPanelApp(
                         }
                     }
 
-                    item { SectionTitle("Desktop Background", palette) }
+                    item { SectionTitle("Desktop Background (26H2 & Classic)", palette) }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            WallpaperChoice("Bloom Light", R.drawable.img_win11_bloom_light, settings.wallpaperPreset == WallpaperPreset.BLOOM_LIGHT, Modifier.weight(1f)) {
+                                onUpdateSettings { it.copy(wallpaperPreset = WallpaperPreset.BLOOM_LIGHT, wallpaperSlideshow = false) }
+                            }
+                            WallpaperChoice("Bloom Dark", R.drawable.img_win11_bloom_dark, settings.wallpaperPreset == WallpaperPreset.BLOOM_DARK, Modifier.weight(1f)) {
+                                onUpdateSettings { it.copy(wallpaperPreset = WallpaperPreset.BLOOM_DARK, wallpaperSlideshow = false) }
+                            }
+                        }
+                    }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             WallpaperChoice("Harmony", R.drawable.img_wallpaper_aurora, settings.wallpaperPreset == WallpaperPreset.AURORA, Modifier.weight(1f)) {
@@ -317,7 +334,28 @@ fun ControlPanelApp(
                 }
 
                 ControlSection.TASKBAR -> {
-                    item { SectionTitle("Taskbar Position & Options", palette) }
+                    item { SectionTitle("Desktop Mode", palette) }
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(DesktopMode.entries) { mode ->
+                                val sel = settings.desktopMode == mode
+                                OutlinedButton(onClick = { onApplyDesktopMode(mode) }) {
+                                    Text(if (sel) "✓ ${mode.label}" else mode.label, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
+                    item { SectionTitle("Taskbar Alignment & Position", palette) }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            TaskbarAlignment.entries.forEach { align ->
+                                val sel = settings.taskbarAlignment == align
+                                OutlinedButton(onClick = { onUpdateSettings { it.copy(taskbarAlignment = align) } }) {
+                                    Text(if (sel) "● ${align.label}" else align.label, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                     item {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             TaskbarPosition.entries.forEach { pos ->
@@ -328,12 +366,46 @@ fun ControlPanelApp(
                             }
                         }
                     }
+                    item { SettingSwitchRow("Show taskbar search pill", settings.showTaskbarSearch, palette) { c -> onUpdateSettings { it.copy(showTaskbarSearch = c) } } }
                     item { SettingSwitchRow("Use small taskbar icons", settings.taskbarSmallIcons, palette) { c -> onUpdateSettings { it.copy(taskbarSmallIcons = c) } } }
                     item { SettingSwitchRow("Lock the taskbar", settings.taskbarLocked, palette) { c -> onUpdateSettings { it.copy(taskbarLocked = c) } } }
                     item { SettingSwitchRow("Group taskbar buttons", settings.taskbarGroupItems, palette) { c -> onUpdateSettings { it.copy(taskbarGroupItems = c) } } }
                     item { SettingSwitchRow("Show desktop icons", settings.showDesktopIcons, palette) { c -> onUpdateSettings { it.copy(showDesktopIcons = c) } } }
                     item { SettingSwitchRow("Auto-arrange icons", settings.autoArrangeIcons, palette) { c -> onUpdateSettings { it.copy(autoArrangeIcons = c) } } }
                     item { SettingSwitchRow("Smooth window animations", settings.showAnimations, palette) { c -> onUpdateSettings { it.copy(showAnimations = c) } } }
+                    item {
+                        Text("Bottom-swipe drawer sensitivity: ${(settings.swipeDrawerSensitivity * 100).toInt()}%", fontSize = 12.sp, color = palette.textPrimary)
+                        Slider(
+                            value = settings.swipeDrawerSensitivity,
+                            onValueChange = { v -> onUpdateSettings { it.copy(swipeDrawerSensitivity = v) } },
+                            valueRange = 0.5f..1.5f
+                        )
+                    }
+                    item {
+                        SectionTitle("Android App Multitasking (Freeform)", palette)
+                        SettingSwitchRow("Request floating freeform windows", settings.launchAppsInFreeform, palette) { c ->
+                            onUpdateSettings { it.copy(launchAppsInFreeform = c) }
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.sidebarBg)
+                                .border(1.dp, Color(0xFF94A3B8).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(freeformStatus.summary, fontSize = 11.sp, color = palette.textSecondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = { SystemIntegration.openSystemSettings(context, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }) {
+                                    Text("Developer Options", fontSize = 11.sp)
+                                }
+                                OutlinedButton(onClick = { SystemIntegration.openDefaultLauncherPicker(context) }) {
+                                    Text("Default Home App", fontSize = 11.sp)
+                                }
+                            }
+                        }
+                    }
                     item {
                         SectionTitle("Desktop Icon Size", palette)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -396,10 +468,12 @@ fun ControlPanelApp(
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text("Aero7 Desktop Environment", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
-                                Text("Version 1.0 · Offline Native Android Launcher", fontSize = 11.sp, color = palette.textSecondary)
+                                Text("Version 2.0.0 (Build 2) · Win 11 26H2 Fluent Edition", fontSize = 11.sp, color = palette.textSecondary)
                             }
                         }
                     }
+                    item { InfoLine("Package ID", "com.aistudio.aero7desktop.qvxrmp", palette) }
+                    item { InfoLine("Update Safety", "In-place APK updates · Non-destructive DB v2", palette) }
                     item { InfoLine("Device Model", telemetry.deviceName, palette) }
                     item { InfoLine("Operating System", "${telemetry.androidVersion} (API ${telemetry.apiLevel})", palette) }
                     item { InfoLine("Processor", telemetry.processorInfo, palette) }

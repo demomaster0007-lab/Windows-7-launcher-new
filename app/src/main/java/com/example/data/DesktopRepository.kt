@@ -49,6 +49,8 @@ class DesktopRepository(
         decodeSettings(map["desktop_settings"])
     }
 
+    val appUsage: Flow<List<AppUsageEntity>> = dao.observeAppUsage()
+
     suspend fun ensureSeeded() {
         val seeded = dao.getSetting("initialized")?.value
         if (seeded == "true") return
@@ -239,6 +241,18 @@ class DesktopRepository(
         dao.setSetting(SettingsKvEntity("desktop_settings", encodeSettings(settings)))
     }
 
+    suspend fun recordAppLaunch(packageName: String, label: String) {
+        val existing = dao.getAppUsage(packageName)
+        dao.upsertAppUsage(
+            AppUsageEntity(
+                packageName = packageName,
+                label = label,
+                launchCount = (existing?.launchCount ?: 0) + 1,
+                lastLaunchedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun saveWindowSession(windows: List<DesktopWindow>) {
         val arr = JSONArray()
         windows.forEach { w ->
@@ -310,6 +324,9 @@ class DesktopRepository(
     private fun encodeSettings(s: DesktopSettings): String {
         return JSONObject().apply {
             put("themePreset", s.themePreset.name)
+            put("desktopMode", s.desktopMode.name)
+            put("taskbarAlignment", s.taskbarAlignment.name)
+            put("showTaskbarSearch", s.showTaskbarSearch)
             put("wallpaperPreset", s.wallpaperPreset.name)
             put("customWallpaperUri", s.customWallpaperUri)
             put("wallpaperFit", s.wallpaperFit.name)
@@ -336,6 +353,9 @@ class DesktopRepository(
             put("desktopResolutionLabel", s.desktopResolutionLabel)
             put("cursorStyle", s.cursorStyle)
             put("immersiveMode", s.immersiveMode)
+            put("launchAppsInFreeform", s.launchAppsInFreeform)
+            put("swipeDrawerSensitivity", s.swipeDrawerSensitivity.toDouble())
+            put("brightnessPercent", s.brightnessPercent)
         }.toString()
     }
 
@@ -346,6 +366,9 @@ class DesktopRepository(
             val d = DesktopSettings()
             DesktopSettings(
                 themePreset = runCatching { ThemePreset.valueOf(o.optString("themePreset", d.themePreset.name)) }.getOrDefault(d.themePreset),
+                desktopMode = runCatching { DesktopMode.valueOf(o.optString("desktopMode", d.desktopMode.name)) }.getOrDefault(d.desktopMode),
+                taskbarAlignment = runCatching { TaskbarAlignment.valueOf(o.optString("taskbarAlignment", d.taskbarAlignment.name)) }.getOrDefault(d.taskbarAlignment),
+                showTaskbarSearch = o.optBoolean("showTaskbarSearch", d.showTaskbarSearch),
                 wallpaperPreset = runCatching { WallpaperPreset.valueOf(o.optString("wallpaperPreset", d.wallpaperPreset.name)) }.getOrDefault(d.wallpaperPreset),
                 customWallpaperUri = o.optString("customWallpaperUri", d.customWallpaperUri),
                 wallpaperFit = runCatching { WallpaperFit.valueOf(o.optString("wallpaperFit", d.wallpaperFit.name)) }.getOrDefault(d.wallpaperFit),
@@ -371,7 +394,10 @@ class DesktopRepository(
                 startMenuRecentCsv = o.optString("startMenuRecentCsv", d.startMenuRecentCsv),
                 desktopResolutionLabel = o.optString("desktopResolutionLabel", d.desktopResolutionLabel),
                 cursorStyle = o.optString("cursorStyle", d.cursorStyle),
-                immersiveMode = o.optBoolean("immersiveMode", d.immersiveMode)
+                immersiveMode = o.optBoolean("immersiveMode", d.immersiveMode),
+                launchAppsInFreeform = o.optBoolean("launchAppsInFreeform", d.launchAppsInFreeform),
+                swipeDrawerSensitivity = o.optDouble("swipeDrawerSensitivity", d.swipeDrawerSensitivity.toDouble()).toFloat(),
+                brightnessPercent = o.optInt("brightnessPercent", d.brightnessPercent)
             )
         }.getOrDefault(DesktopSettings())
     }

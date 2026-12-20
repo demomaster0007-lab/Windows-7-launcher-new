@@ -9,10 +9,14 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.AppUsageEntity
 import com.example.data.ClipboardEntry
 import com.example.data.ContextMenuState
 import com.example.data.DesktopAppId
 import com.example.data.DesktopDatabase
+import com.example.data.DesktopMode
+import com.example.data.FreeformSupportStatus
+import com.example.data.TaskbarAlignment
 import com.example.data.DesktopIconItem
 import com.example.data.DesktopRepository
 import com.example.data.DesktopSettings
@@ -60,6 +64,7 @@ enum class PowerOverlayState {
 
 enum class TrayFlyout {
     NONE,
+    QUICK_SETTINGS,
     VOLUME,
     NETWORK,
     BATTERY,
@@ -103,6 +108,14 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     private val _startMenuOpen = MutableStateFlow(false)
     val startMenuOpen: StateFlow<Boolean> = _startMenuOpen.asStateFlow()
 
+    private val _appDrawerOpen = MutableStateFlow(false)
+    val appDrawerOpen: StateFlow<Boolean> = _appDrawerOpen.asStateFlow()
+
+    val appUsage: StateFlow<List<AppUsageEntity>> = repository.appUsage
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val freeformStatus: FreeformSupportStatus = SystemIntegration.getFreeformSupportStatus(context)
+
     private val _trayFlyout = MutableStateFlow(TrayFlyout.NONE)
     val trayFlyout: StateFlow<TrayFlyout> = _trayFlyout.asStateFlow()
 
@@ -130,8 +143,8 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     private val _notifications = MutableStateFlow<List<NotificationEntry>>(
         listOf(
             NotificationEntry(
-                title = "Action Center",
-                message = "Aero7 Desktop is ready offline. All local settings are saved automatically.",
+                title = "Aero7 Desktop 26H2",
+                message = "Upgraded safely with all user data preserved. Swipe up from bottom bar for All Apps.",
                 appId = DesktopAppId.CONTROL_PANEL
             )
         )
@@ -232,28 +245,43 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
 
     fun dismissOverlays() {
         _startMenuOpen.value = false
+        _appDrawerOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
         _contextMenu.value = null
         _altTabVisible.value = false
     }
 
     fun toggleStartMenu() {
+        _appDrawerOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
         _contextMenu.value = null
         _altTabVisible.value = false
         _startMenuOpen.update { !it }
     }
 
+    fun openAppDrawer() {
+        _startMenuOpen.value = false
+        _trayFlyout.value = TrayFlyout.NONE
+        _contextMenu.value = null
+        _appDrawerOpen.value = true
+    }
+
+    fun closeAppDrawer() {
+        _appDrawerOpen.value = false
+    }
+
     fun toggleTrayFlyout(flyout: TrayFlyout) {
         _startMenuOpen.value = false
+        _appDrawerOpen.value = false
         _contextMenu.value = null
         _trayFlyout.update { if (it == flyout) TrayFlyout.NONE else flyout }
     }
 
-    fun showContextMenu(xDp: Float, yDp: Float, targetIconId: String? = null) {
+    fun showContextMenu(xDp: Float, yDp: Float, targetIconId: String? = null, isTaskbarMenu: Boolean = false) {
         _startMenuOpen.value = false
+        _appDrawerOpen.value = false
         _trayFlyout.value = TrayFlyout.NONE
-        _contextMenu.value = ContextMenuState(xDp, yDp, targetIconId, targetIconId == null)
+        _contextMenu.value = ContextMenuState(xDp, yDp, targetIconId, targetIconId == null && !isTaskbarMenu, isTaskbarMenu)
     }
 
     fun hideContextMenu() {
@@ -268,6 +296,16 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     ) {
         dismissOverlays()
         _aeroPeekActive.value = false
+
+        if (appId == DesktopAppId.BROWSER) {
+            val ok = SystemIntegration.openDefaultBrowser(context)
+            if (!ok) showToast("No web browser app found")
+            return
+        }
+        if (appId == DesktopAppId.APPS_DRAWER) {
+            openAppDrawer()
+            return
+        }
 
         // Record in Start Menu recent apps
         updateSettings { cur ->
@@ -452,6 +490,14 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
                             restoreX = rx, restoreY = ry, restoreW = rw, restoreH = rh,
                             isMaximized = false, snapMode = mode, xDp = halfW, yDp = halfH, widthDp = vw - halfW, heightDp = vh - halfH, zIndex = zCounter
                         )
+                        WindowSnapMode.TOP_HALF -> w.copy(
+                            restoreX = rx, restoreY = ry, restoreW = rw, restoreH = rh,
+                            isMaximized = false, snapMode = mode, xDp = 0f, yDp = 0f, widthDp = vw, heightDp = halfH, zIndex = zCounter
+                        )
+                        WindowSnapMode.BOTTOM_HALF -> w.copy(
+                            restoreX = rx, restoreY = ry, restoreW = rw, restoreH = rh,
+                            isMaximized = false, snapMode = mode, xDp = 0f, yDp = halfH, widthDp = vw, heightDp = vh - halfH, zIndex = zCounter
+                        )
                         WindowSnapMode.NONE -> w.copy(
                             isMaximized = false, snapMode = WindowSnapMode.NONE, xDp = rx, yDp = ry, widthDp = rw, heightDp = rh, zIndex = zCounter
                         )
@@ -499,6 +545,36 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
                     widthDp = (w.widthDp + deltaWDp).coerceIn(250f, vw.coerceAtLeast(280f)),
                     heightDp = (w.heightDp + deltaHDp).coerceIn(200f, vh.coerceAtLeast(240f))
                 )
+            }
+        }
+    }
+
+    fun resizeWindowFromEdges(
+        windowId: String,
+        deltaX: Float,
+        deltaY: Float,
+        deltaW: Float,
+        deltaH: Float
+    ) {
+        val vw = _desktopViewportWidthDp.value
+        val vh = _desktopViewportHeightDp.value
+        _windows.update { list ->
+            list.map { w ->
+                if (w.id != windowId) w
+                else {
+                    val newW = (w.widthDp + deltaW).coerceIn(250f, vw.coerceAtLeast(280f))
+                    val newH = (w.heightDp + deltaH).coerceIn(200f, vh.coerceAtLeast(240f))
+                    val actualDx = if (deltaX != 0f) w.widthDp - newW else 0f
+                    val actualDy = if (deltaY != 0f) w.heightDp - newH else 0f
+                    w.copy(
+                        isMaximized = false,
+                        snapMode = WindowSnapMode.NONE,
+                        xDp = (w.xDp + actualDx).coerceIn(0f, (vw - 120f).coerceAtLeast(0f)),
+                        yDp = (w.yDp + actualDy).coerceIn(0f, (vh - 60f).coerceAtLeast(0f)),
+                        widthDp = newW,
+                        heightDp = newH
+                    )
+                }
             }
         }
     }
@@ -612,8 +688,7 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
             "android_app" -> {
                 val pkg = icon.packageName
                 if (!pkg.isNullOrBlank()) {
-                    val ok = SystemIntegration.launchAndroidApp(context, pkg)
-                    if (!ok) showToast("Could not launch ${icon.name}")
+                    launchAndroidApp(InstalledAppInfo(pkg, icon.name))
                 }
             }
             "folder" -> {
@@ -779,10 +854,104 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
-    fun launchAndroidApp(app: InstalledAppInfo) {
+    fun launchAndroidApp(app: InstalledAppInfo, forceFreeform: Boolean? = null) {
         dismissOverlays()
-        val ok = SystemIntegration.launchAndroidApp(context, app.packageName)
-        if (!ok) showToast("Cannot open ${app.label}")
+        val preferFreeform = forceFreeform ?: settings.value.launchAppsInFreeform
+        val (ok, nativeFreeform) = SystemIntegration.launchAndroidApp(context, app.packageName, preferFreeform)
+        if (!ok) {
+            showToast("Cannot open ${app.label}")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.recordAppLaunch(app.packageName, app.label)
+        }
+        if (preferFreeform && !nativeFreeform) {
+            showToast("Opened ${app.label} (OEM may restrict floating mode; enable Freeform in Developer Options)")
+        }
+    }
+
+    fun applyDesktopMode(mode: DesktopMode) {
+        updateSettings { cur ->
+            when (mode) {
+                DesktopMode.DESKTOP_WIN11 -> cur.copy(
+                    desktopMode = mode,
+                    taskbarAlignment = TaskbarAlignment.CENTER,
+                    taskbarSmallIcons = false,
+                    iconSize = IconSizePreset.MEDIUM,
+                    showTaskbarSearch = true
+                )
+                DesktopMode.TABLET -> cur.copy(
+                    desktopMode = mode,
+                    taskbarAlignment = TaskbarAlignment.CENTER,
+                    taskbarSmallIcons = false,
+                    iconSize = IconSizePreset.LARGE,
+                    showTaskbarSearch = false
+                )
+                DesktopMode.TOUCH_FRIENDLY -> cur.copy(
+                    desktopMode = mode,
+                    taskbarAlignment = TaskbarAlignment.LEFT,
+                    taskbarSmallIcons = false,
+                    iconSize = IconSizePreset.LARGE,
+                    showTaskbarSearch = true
+                )
+                DesktopMode.PROFESSIONAL -> cur.copy(
+                    desktopMode = mode,
+                    taskbarAlignment = TaskbarAlignment.LEFT,
+                    taskbarSmallIcons = true,
+                    iconSize = IconSizePreset.SMALL,
+                    showTaskbarSearch = true
+                )
+            }
+        }
+        showToast("Switched to ${mode.label}")
+    }
+
+    fun reorderPinnedApp(appId: DesktopAppId, moveLeft: Boolean) {
+        updateSettings { cur ->
+            val list = cur.pinnedAppsCsv.split(",").filter { it.isNotBlank() }.toMutableList()
+            val idx = list.indexOf(appId.name)
+            if (idx >= 0) {
+                val target = if (moveLeft) idx - 1 else idx + 1
+                if (target in list.indices) {
+                    val item = list.removeAt(idx)
+                    list.add(target, item)
+                }
+            }
+            cur.copy(pinnedAppsCsv = list.joinToString(","))
+        }
+    }
+
+    fun createZipArchiveFromFiles(fileIds: List<String>, archiveName: String) {
+        viewModelScope.launch {
+            val targets = files.value.filter { it.id in fileIds && !it.isDirectory }
+            if (targets.isEmpty()) {
+                showToast("Select one or more files to zip")
+                return@launch
+            }
+            val zip = withContext(Dispatchers.IO) {
+                SystemIntegration.createZipArchive(
+                    context,
+                    archiveName,
+                    targets.map { it.name to it.content.ifBlank { "Archived metadata for ${it.name}" } }
+                )
+            }
+            if (zip != null) {
+                repository.upsertFile(
+                    VirtualFileItem(
+                        name = zip.name,
+                        parentPath = targets.first().parentPath,
+                        isDirectory = false,
+                        mimeType = "application/zip",
+                        content = "ZIP archive containing: ${targets.joinToString { it.name }}",
+                        sizeBytes = zip.length(),
+                        modifiedAt = System.currentTimeMillis()
+                    )
+                )
+                showToast("Created ${zip.name}")
+            } else {
+                showToast("Failed to create ZIP archive")
+            }
+        }
     }
 
     // --- Recycle Bin & Files ---
@@ -1148,17 +1317,21 @@ class DesktopViewModel(application: Application) : AndroidViewModel(application)
     fun getWallpaperDrawableName(): String {
         val s = settings.value
         return if (s.wallpaperSlideshow) {
-            when (_slideshowIndex.value % 3) {
-                0 -> "img_wallpaper_aurora"
-                1 -> "img_wallpaper_meadow"
+            when (_slideshowIndex.value % 5) {
+                0 -> "img_win11_bloom_light"
+                1 -> "img_win11_bloom_dark"
+                2 -> "img_wallpaper_aurora"
+                3 -> "img_wallpaper_meadow"
                 else -> "img_wallpaper_twilight"
             }
         } else {
             when (s.wallpaperPreset) {
+                WallpaperPreset.BLOOM_LIGHT -> "img_win11_bloom_light"
+                WallpaperPreset.BLOOM_DARK -> "img_win11_bloom_dark"
                 WallpaperPreset.AURORA -> "img_wallpaper_aurora"
                 WallpaperPreset.MEADOW -> "img_wallpaper_meadow"
                 WallpaperPreset.TWILIGHT -> "img_wallpaper_twilight"
-                WallpaperPreset.CUSTOM -> "img_wallpaper_aurora"
+                WallpaperPreset.CUSTOM -> if (s.themePreset.isDark) "img_win11_bloom_dark" else "img_win11_bloom_light"
             }
         }
     }

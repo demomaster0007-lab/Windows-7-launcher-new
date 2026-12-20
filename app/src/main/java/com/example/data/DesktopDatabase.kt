@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "desktop_icons")
@@ -74,6 +76,18 @@ data class ProfileEntity(
 data class SettingsKvEntity(
     @PrimaryKey val key: String,
     val value: String
+)
+
+/**
+ * Added in DB v2 via non-destructive MIGRATION_1_2 so upgrading users keep all
+ * existing desktop icons, files, notes, profiles, gadgets, and settings intact.
+ */
+@Entity(tableName = "app_usage")
+data class AppUsageEntity(
+    @PrimaryKey val packageName: String,
+    val label: String,
+    val launchCount: Int = 1,
+    val lastLaunchedAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -146,6 +160,15 @@ interface DesktopDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun setSetting(entry: SettingsKvEntity)
+
+    @Query("SELECT * FROM app_usage ORDER BY lastLaunchedAt DESC")
+    fun observeAppUsage(): Flow<List<AppUsageEntity>>
+
+    @Query("SELECT * FROM app_usage WHERE packageName = :pkg LIMIT 1")
+    suspend fun getAppUsage(pkg: String): AppUsageEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAppUsage(entry: AppUsageEntity)
 }
 
 @Database(
@@ -155,9 +178,10 @@ interface DesktopDao {
         GadgetEntity::class,
         StickyNoteEntity::class,
         ProfileEntity::class,
-        SettingsKvEntity::class
+        SettingsKvEntity::class,
+        AppUsageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class DesktopDatabase : RoomDatabase() {
@@ -167,13 +191,33 @@ abstract class DesktopDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: DesktopDatabase? = null
 
+        /**
+         * Explicit non-destructive migration preserving 100% of v1 user data on update.
+         */
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_usage` (
+                        `packageName` TEXT NOT NULL,
+                        `label` TEXT NOT NULL,
+                        `launchCount` INTEGER NOT NULL,
+                        `lastLaunchedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`packageName`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         fun getInstance(context: Context): DesktopDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     DesktopDatabase::class.java,
                     "aero7_desktop.db"
-                ).fallbackToDestructiveMigration(true)
+                )
+                    .addMigrations(MIGRATION_1_2)
                     .build()
                     .also { INSTANCE = it }
             }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,12 +26,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryFull
 import androidx.compose.material.icons.filled.BatteryStd
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SignalCellular4Bar
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -42,6 +43,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +63,7 @@ import com.example.data.DesktopAppId
 import com.example.data.DesktopSettings
 import com.example.data.DesktopWindow
 import com.example.data.DeviceTelemetry
+import com.example.data.TaskbarAlignment
 import com.example.data.TaskbarPosition
 import com.example.ui.theme.AeroSansFamily
 import com.example.viewmodel.TrayFlyout
@@ -86,6 +90,8 @@ fun Windows7Taskbar(
     onShowDesktopClick: () -> Unit,
     onAeroPeekToggle: () -> Unit,
     onShowWindowPreviews: (DesktopAppId) -> Unit,
+    onSwipeUpAppDrawer: () -> Unit = {},
+    onTaskbarLongPress: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -117,26 +123,31 @@ fun Windows7Taskbar(
 
     val isVertical = settings.taskbarPosition == TaskbarPosition.LEFT || settings.taskbarPosition == TaskbarPosition.RIGHT
     val barThickness = if (settings.taskbarSmallIcons) 46.dp else 54.dp
-    val iconSize = if (settings.taskbarSmallIcons) 26.dp else 30.dp
-    val glassBg = if (palette.isClassic) {
-        Brush.verticalGradient(listOf(Color(0xFFD4D0C8), Color(0xFFC2BDB3)))
-    } else {
-        val base = Color(settings.glassColorHex)
-        val darkMix = Color(
-            red = base.red * 0.28f + 0.03f,
-            green = base.green * 0.32f + 0.05f,
-            blue = base.blue * 0.42f + 0.09f,
-            alpha = settings.taskbarTransparency.coerceIn(0.55f, 0.96f)
-        )
-        val topGlow = Color(
-            red = base.red * 0.52f + 0.14f,
-            green = base.green * 0.56f + 0.16f,
-            blue = base.blue * 0.65f + 0.20f,
-            alpha = settings.taskbarTransparency.coerceIn(0.55f, 0.96f)
-        )
-        Brush.verticalGradient(listOf(topGlow, darkMix, darkMix))
+    val iconSize = if (settings.taskbarSmallIcons) 24.dp else 28.dp
+
+    val glassBg = when {
+        palette.isClassic -> Brush.verticalGradient(listOf(Color(0xFFD4D0C8), Color(0xFFC2BDB3)))
+        palette.isFluent && palette.isDark -> {
+            val a = settings.taskbarTransparency.coerceIn(0.68f, 0.96f)
+            Brush.verticalGradient(listOf(Color(0xFF1C2029).copy(alpha = a), Color(0xFF14171F).copy(alpha = a)))
+        }
+        palette.isFluent -> {
+            val a = settings.taskbarTransparency.coerceIn(0.72f, 0.96f)
+            Brush.verticalGradient(listOf(Color(0xFFF3F6FA).copy(alpha = a), Color(0xFFE7ECF2).copy(alpha = a)))
+        }
+        else -> {
+            val base = Color(settings.glassColorHex)
+            val darkMix = Color(base.red * 0.28f + 0.03f, base.green * 0.32f + 0.05f, base.blue * 0.42f + 0.09f, settings.taskbarTransparency.coerceIn(0.55f, 0.96f))
+            val topGlow = Color(base.red * 0.52f + 0.14f, base.green * 0.56f + 0.16f, base.blue * 0.65f + 0.20f, settings.taskbarTransparency.coerceIn(0.55f, 0.96f))
+            Brush.verticalGradient(listOf(topGlow, darkMix, darkMix))
+        }
     }
-    val topBorder = if (palette.isClassic) Color.White else Color.White.copy(alpha = 0.45f)
+    val topBorder = if (palette.isFluent && !palette.isDark) Color(0xFFCBD5E1).copy(alpha = 0.8f) else Color.White.copy(alpha = if (palette.isDark) 0.14f else 0.45f)
+    val trayContentColor = if (palette.isClassic || (palette.isFluent && !palette.isDark)) Color(0xFF18181B) else Color.White
+    val activePillBg = if (palette.isFluent && !palette.isDark) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.16f)
+    val swipeThreshold = (-36f / settings.swipeDrawerSensitivity.coerceIn(0.5f, 2.0f))
+
+    var swipeAcc by remember { mutableFloatStateOf(0f) }
 
     if (!isVertical) {
         val insetMod = if (settings.taskbarPosition == TaskbarPosition.TOP) {
@@ -148,9 +159,24 @@ fun Windows7Taskbar(
             modifier = modifier
                 .fillMaxWidth()
                 .background(glassBg)
+                .pointerInput(swipeThreshold) {
+                    detectVerticalDragGestures(
+                        onDragStart = { swipeAcc = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            swipeAcc += dragAmount
+                            if (swipeAcc < swipeThreshold) {
+                                swipeAcc = 0f
+                                onSwipeUpAppDrawer()
+                            }
+                        }
+                    )
+                }
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = onTaskbarLongPress
+                )
                 .then(insetMod)
         ) {
-            // Luminous top glass hairline
             Box(
                 modifier = Modifier
                     .align(if (settings.taskbarPosition == TaskbarPosition.TOP) Alignment.BottomCenter else Alignment.TopCenter)
@@ -162,56 +188,87 @@ fun Windows7Taskbar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(barThickness)
-                    .padding(horizontal = 4.dp),
+                    .padding(horizontal = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Iconic Start Orb Button
-                Box(
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .size(48.dp)
-                        .clickable(onClickLabel = "Open Start menu", onClick = onStartClick)
-                        .testTag("start_orb_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Windows7StartOrb(size = 42.dp, isPressed = startMenuOpen)
-                }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                // Pinned & Running App Buttons
+                // Main Start + Search + App Icons Cluster (Centered or Left-Aligned!)
                 Row(
                     modifier = Modifier
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = if (settings.taskbarAlignment == TaskbarAlignment.CENTER) {
+                        Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally)
+                    } else {
+                        Arrangement.spacedBy(3.dp, Alignment.Start)
+                    },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    // Start Button
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (startMenuOpen) activePillBg else Color.Transparent)
+                            .clickable(onClickLabel = "Open Start menu", onClick = onStartClick)
+                            .testTag("start_orb_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (palette.isFluent) {
+                            FluentStartButtonIcon(size = 24.dp, isPressed = startMenuOpen)
+                        } else {
+                            Windows7StartOrb(size = 38.dp, isPressed = startMenuOpen)
+                        }
+                    }
+
+                    // All Apps Drawer quick button
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Open All Apps drawer", onClick = onSwipeUpAppDrawer)
+                            .testTag("taskbar_all_apps_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Apps, contentDescription = "All Apps", tint = trayContentColor, modifier = Modifier.size(21.dp))
+                    }
+
+                    // Optional Windows 11 Search icon/pill
+                    if (settings.showTaskbarSearch) {
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .height(34.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .background(if (palette.isDark) Color.White.copy(alpha = 0.1f) else Color.White.copy(alpha = 0.72f))
+                                .border(0.7.dp, Color(0xFF94A3B8).copy(alpha = 0.35f), RoundedCornerShape(17.dp))
+                                .clickable(onClickLabel = "Search apps and files", onClick = onStartClick)
+                                .padding(horizontal = 10.dp)
+                                .testTag("taskbar_search_pill"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Icon(Icons.Filled.Search, null, tint = trayContentColor.copy(alpha = 0.75f), modifier = Modifier.size(15.dp))
+                                if (!settings.taskbarSmallIcons) {
+                                    Text("Search", fontSize = 11.sp, color = trayContentColor.copy(alpha = 0.75f), fontFamily = AeroSansFamily)
+                                }
+                            }
+                        }
+                    }
+
+                    // Pinned & Running App Buttons
                     combinedApps.forEach { appId ->
                         val matchingWindows = wsWindows.filter { it.appId == appId }
                         val isRunning = matchingWindows.isNotEmpty()
                         val isActive = matchingWindows.any { it.id == activeWindowId && !it.isMinimized }
-                        val btnBg = when {
-                            isActive -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.46f), Color.White.copy(alpha = 0.16f)))
-                            isRunning -> Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.08f)))
-                            else -> Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent))
-                        }
                         Box(
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .height((barThickness - 6.dp).coerceAtLeast(42.dp))
-                                .width(if (settings.taskbarGroupItems) 46.dp else 54.dp)
-                                .clip(RoundedCornerShape(4.dp))
-                                .background(btnBg)
-                                .then(
-                                    if (isRunning) {
-                                        Modifier.border(
-                                            1.dp,
-                                            if (isActive) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.36f),
-                                            RoundedCornerShape(4.dp)
-                                        )
-                                    } else Modifier
-                                )
+                                .height(42.dp)
+                                .width(42.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isActive) activePillBg else if (isRunning) activePillBg.copy(alpha = 0.4f) else Color.Transparent)
                                 .combinedClickable(
                                     onClick = { onTaskbarAppClick(appId) },
                                     onLongClick = { if (isRunning) onShowWindowPreviews(appId) }
@@ -220,61 +277,37 @@ fun Windows7Taskbar(
                             contentAlignment = Alignment.Center
                         ) {
                             AeroAppIcon(appId = appId, size = iconSize)
-                            if (matchingWindows.size > 1) {
-                                Box(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(2.dp)
-                                        .size(12.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(Color(0xFF0284C7)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "${matchingWindows.size}",
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            } else if (isActive) {
+                            if (isRunning) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .padding(bottom = 1.dp)
-                                        .width(20.dp)
-                                        .height(2.dp)
-                                        .clip(RoundedCornerShape(1.dp))
-                                        .background(Color(0xFF7DD3FC))
+                                        .padding(bottom = 2.dp)
+                                        .width(if (isActive) 16.dp else 6.dp)
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(if (isActive) palette.accentHex else trayContentColor.copy(alpha = 0.55f))
                                 )
                             }
                         }
                     }
                 }
 
-                // System Tray / Notification Area
-                val trayContentColor = if (palette.isClassic) Color(0xFF111827) else Color.White
+                // Right Cluster: Windows 11 Quick Settings Pill + Clock/Notifications + Show Desktop sliver
                 Row(
                     modifier = Modifier.padding(start = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    TrayIconButton(
-                        contentDescription = "Show hidden icons",
-                        testTag = "tray_hidden_icons",
-                        onClick = { onTrayClick(TrayFlyout.HIDDEN_ICONS) }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.KeyboardArrowUp,
-                            contentDescription = null,
-                            tint = trayContentColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-
-                    TrayIconButton(
-                        contentDescription = "Network status",
-                        testTag = "tray_network",
-                        onClick = { onTrayClick(TrayFlyout.NETWORK) }
+                    // Quick Settings Pill (Wi-Fi + Volume + Battery)
+                    Row(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Open Quick Settings") { onTrayClick(TrayFlyout.QUICK_SETTINGS) }
+                            .padding(horizontal = 6.dp, vertical = 6.dp)
+                            .testTag("tray_quick_settings"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Icon(
                             imageVector = when {
@@ -282,30 +315,16 @@ fun Windows7Taskbar(
                                 telemetry.cellularConnected -> Icons.Filled.SignalCellular4Bar
                                 else -> Icons.Filled.WifiOff
                             },
-                            contentDescription = null,
+                            contentDescription = "Network",
                             tint = trayContentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                    }
-
-                    TrayIconButton(
-                        contentDescription = "Volume control",
-                        testTag = "tray_volume",
-                        onClick = { onTrayClick(TrayFlyout.VOLUME) }
-                    ) {
                         Icon(
                             imageVector = if (telemetry.volumePercent == 0) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                            contentDescription = null,
+                            contentDescription = "Volume",
                             tint = trayContentColor,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(15.dp)
                         )
-                    }
-
-                    TrayIconButton(
-                        contentDescription = "Battery status",
-                        testTag = "tray_battery",
-                        onClick = { onTrayClick(TrayFlyout.BATTERY) }
-                    ) {
                         Icon(
                             imageVector = when {
                                 telemetry.isCharging -> Icons.Filled.BatteryChargingFull
@@ -313,41 +332,26 @@ fun Windows7Taskbar(
                                 telemetry.batteryPercent >= 90 -> Icons.Filled.BatteryFull
                                 else -> Icons.Filled.BatteryStd
                             },
-                            contentDescription = null,
-                            tint = if (telemetry.batteryPercent <= 15 && !telemetry.isCharging) Color(0xFFFCA5A5) else trayContentColor,
-                            modifier = Modifier.size(16.dp)
+                            contentDescription = "Battery",
+                            tint = if (telemetry.batteryPercent <= 15 && !telemetry.isCharging) Color(0xFFDC2626) else trayContentColor,
+                            modifier = Modifier.size(15.dp)
                         )
                     }
 
-                    if (notificationCount > 0) {
-                        TrayIconButton(
-                            contentDescription = "Action Center notifications",
-                            testTag = "tray_notifications",
-                            onClick = { onTrayClick(TrayFlyout.NOTIFICATIONS) }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Notifications,
-                                contentDescription = null,
-                                tint = Color(0xFFFDE68A),
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-
-                    // Live Clock & Date
+                    // Live Clock & Date -> Notification Center & Calendar
                     Column(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .clip(RoundedCornerShape(4.dp))
-                            .clickable(onClickLabel = "Open Clock and Calendar") { onTrayClick(TrayFlyout.CLOCK) }
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable(onClickLabel = "Open Notifications and Calendar") { onTrayClick(TrayFlyout.CLOCK) }
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
                             .testTag("tray_clock"),
                         horizontalAlignment = Alignment.End
                     ) {
                         Text(
                             text = timeStr,
                             fontFamily = AeroSansFamily,
-                            fontSize = 11.sp,
+                            fontSize = 10.5.sp,
                             fontWeight = FontWeight.Medium,
                             color = trayContentColor,
                             textAlign = TextAlign.End
@@ -355,22 +359,21 @@ fun Windows7Taskbar(
                         Text(
                             text = dateStr,
                             fontFamily = AeroSansFamily,
-                            fontSize = 10.sp,
-                            color = trayContentColor.copy(alpha = 0.85f),
+                            fontSize = 9.5.sp,
+                            color = trayContentColor.copy(alpha = 0.78f),
                             textAlign = TextAlign.End
                         )
                     }
 
-                    // Iconic far-right Aero Peek "Show Desktop" sliver button
+                    // Show Desktop / Aero Peek sliver
                     Box(
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
-                            .width(16.dp)
+                            .width(12.dp)
                             .fillMaxHeight()
-                            .padding(start = 2.dp, top = 2.dp, bottom = 2.dp)
+                            .padding(start = 2.dp, top = 6.dp, bottom = 6.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .border(0.75.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(2.dp))
+                            .background(trayContentColor.copy(alpha = 0.14f))
                             .combinedClickable(
                                 onClick = onShowDesktopClick,
                                 onLongClick = onAeroPeekToggle
@@ -381,11 +384,9 @@ fun Windows7Taskbar(
             }
         }
     } else {
-        // Vertical taskbar (Left / Right) for landscape tablets & customization
         Column(
             modifier = modifier
                 .width(barThickness + 4.dp)
-                .fillMaxWidth(0f)
                 .background(glassBg)
                 .windowInsetsPadding(WindowInsets.navigationBars)
                 .windowInsetsPadding(WindowInsets.statusBars)
@@ -394,12 +395,13 @@ fun Windows7Taskbar(
         ) {
             Box(
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(46.dp)
                     .clickable(onClickLabel = "Open Start menu", onClick = onStartClick)
                     .testTag("start_orb_button"),
                 contentAlignment = Alignment.Center
             ) {
-                Windows7StartOrb(size = 40.dp, isPressed = startMenuOpen)
+                if (palette.isFluent) FluentStartButtonIcon(size = 24.dp, isPressed = startMenuOpen)
+                else Windows7StartOrb(size = 38.dp, isPressed = startMenuOpen)
             }
             Spacer(modifier = Modifier.height(6.dp))
             Column(
@@ -414,13 +416,8 @@ fun Windows7Taskbar(
                     Box(
                         modifier = Modifier
                             .size(44.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isRunning) Color.White.copy(alpha = 0.25f) else Color.Transparent)
-                            .border(
-                                if (isRunning) 1.dp else 0.dp,
-                                if (isRunning) Color.White.copy(alpha = 0.5f) else Color.Transparent,
-                                RoundedCornerShape(4.dp)
-                            )
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (isRunning) activePillBg else Color.Transparent)
                             .clickable { onTaskbarAppClick(appId) },
                         contentAlignment = Alignment.Center
                     ) {
@@ -431,7 +428,7 @@ fun Windows7Taskbar(
             Text(
                 text = timeStr.replace(" ", "\n"),
                 fontSize = 10.sp,
-                color = Color.White,
+                color = trayContentColor,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .clickable { onTrayClick(TrayFlyout.CLOCK) }
@@ -440,33 +437,11 @@ fun Windows7Taskbar(
             Box(
                 modifier = Modifier
                     .width(42.dp)
-                    .height(14.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .border(1.dp, Color.White.copy(alpha = 0.4f), RoundedCornerShape(2.dp))
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(trayContentColor.copy(alpha = 0.2f))
                     .clickable(onClick = onShowDesktopClick)
             )
         }
-    }
-}
-
-@Composable
-private fun TrayIconButton(
-    contentDescription: String,
-    testTag: String,
-    onClick: () -> Unit,
-    content: @Composable () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .minimumInteractiveComponentSize()
-            .width(26.dp)
-            .height(34.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(onClickLabel = contentDescription, onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
-    ) {
-        content()
     }
 }

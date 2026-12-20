@@ -43,9 +43,12 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DriveFileRenameOutline
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.FolderZip
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
@@ -114,7 +117,8 @@ fun FileExplorerApp(
     onCopyCut: (List<String>, Boolean) -> Unit,
     onPaste: (String) -> Unit,
     onImportExternalFile: (Uri, String, String, String) -> Unit,
-    onOpenInApp: (DesktopAppId, String, String?) -> Unit
+    onOpenInApp: (DesktopAppId, String, String?) -> Unit,
+    onCreateZip: (List<String>, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     var currentPath by remember(initialPath, isRecycleBinMode) {
@@ -167,6 +171,7 @@ fun FileExplorerApp(
     val displayedFiles = remember(files, currentPath, searchQuery, sortBy) {
         val base = when (currentPath) {
             "Recycle Bin" -> files.filter { it.inRecycleBin }
+            "Recent" -> files.filter { !it.inRecycleBin && !it.isDirectory }.sortedByDescending { it.modifiedAt }.take(25)
             "Computer" -> emptyList()
             else -> {
                 if (searchQuery.isNotBlank()) {
@@ -310,6 +315,11 @@ fun FileExplorerApp(
                 if (selectedIds.isNotEmpty()) {
                     ToolbarChip("Copy", Icons.Filled.ContentCopy, palette) { onCopyCut(selectedIds.toList(), false) }
                     ToolbarChip("Cut", Icons.Filled.ContentCut, palette) { onCopyCut(selectedIds.toList(), true) }
+                    ToolbarChip("Zip", Icons.Filled.FolderZip, palette) {
+                        val firstName = displayedFiles.find { it.id in selectedIds }?.name?.substringBeforeLast('.') ?: "archive"
+                        onCreateZip(selectedIds.toList(), "$firstName.zip")
+                        selectedIds = emptySet()
+                    }
                     ToolbarChip("Delete", Icons.Filled.Delete, palette) {
                         selectedIds.forEach { onDeleteFile(it) }
                         selectedIds = emptySet()
@@ -371,13 +381,15 @@ fun FileExplorerApp(
                     .padding(6.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                item { NavHeader("Libraries", palette) }
+                item { NavHeader("Quick Access", palette) }
+                item { NavLink("Recent", Icons.Filled.History, currentPath == "Recent", palette) { navigateTo("Recent") } }
+                item { Spacer(Modifier.height(4.dp)); NavHeader("Libraries", palette) }
                 item { NavLink("Documents", Icons.Filled.Description, currentPath.endsWith("Documents"), palette) { navigateTo("C:\\Users\\Aero\\Documents") } }
                 item { NavLink("Pictures", Icons.Filled.Image, currentPath.endsWith("Pictures"), palette) { navigateTo("C:\\Users\\Aero\\Pictures") } }
                 item { NavLink("Music", Icons.Filled.MusicNote, currentPath.endsWith("Music"), palette) { navigateTo("C:\\Users\\Aero\\Music") } }
                 item { NavLink("Videos", Icons.Filled.VideoFile, currentPath.endsWith("Videos"), palette) { navigateTo("C:\\Users\\Aero\\Videos") } }
                 item { NavLink("Downloads", Icons.Filled.Download, currentPath.endsWith("Downloads"), palette) { navigateTo("C:\\Users\\Aero\\Downloads") } }
-                item { Spacer(Modifier.height(6.dp)); NavHeader("Computer", palette) }
+                item { Spacer(Modifier.height(6.dp)); NavHeader("This PC", palette) }
                 item { NavLink("Drives", Icons.Filled.Computer, currentPath == "Computer", palette) { navigateTo("Computer") } }
                 item { NavLink("Desktop", Icons.Filled.Folder, currentPath.endsWith("Desktop"), palette) { navigateTo("C:\\Users\\Aero\\Desktop") } }
                 item { NavLink("Recycle Bin", Icons.Filled.Delete, currentPath == "Recycle Bin", palette) { navigateTo("Recycle Bin") } }
@@ -618,11 +630,15 @@ private fun openFile(
     navigateTo: (String) -> Unit,
     onOpenInApp: (DesktopAppId, String, String?) -> Unit
 ) {
+    val lower = file.name.lowercase()
     when {
         file.isDirectory -> navigateTo("${file.parentPath}\\${file.name}")
+        file.mimeType == "application/pdf" || lower.endsWith(".pdf") -> onOpenInApp(DesktopAppId.PDF_VIEWER, "${file.name} - PDF Viewer", file.id)
+        file.mimeType.startsWith("video/") || lower.endsWith(".mp4") || lower.endsWith(".mkv") || lower.endsWith(".webm") -> onOpenInApp(DesktopAppId.VIDEO_PLAYER, "${file.name} - Video Player", file.id)
         file.mimeType.startsWith("text/") -> onOpenInApp(DesktopAppId.NOTEPAD, "${file.name} - Notepad", file.id)
         file.mimeType.startsWith("image/") -> onOpenInApp(DesktopAppId.PHOTO_VIEWER, "${file.name} - Photo Viewer", file.id)
-        file.mimeType.startsWith("audio/") || file.mimeType.startsWith("video/") -> onOpenInApp(DesktopAppId.MEDIA_PLAYER, "Windows Media Player", file.id)
+        file.mimeType.startsWith("audio/") -> onOpenInApp(DesktopAppId.MEDIA_PLAYER, "Media Player", file.id)
+        file.mimeType == "application/zip" || lower.endsWith(".zip") -> onOpenInApp(DesktopAppId.NOTEPAD, "${file.name} (Archive)", file.id)
         file.externalUri != null -> SystemIntegration.openExternalUri(context, file.externalUri, file.mimeType)
         else -> onOpenInApp(DesktopAppId.NOTEPAD, file.name, file.id)
     }
@@ -630,11 +646,16 @@ private fun openFile(
 
 @Composable
 private fun FileThumbnail(file: VirtualFileItem, size: androidx.compose.ui.unit.Dp) {
+    val lower = file.name.lowercase()
     when {
         file.isDirectory -> FolderGlyphIcon(size = size)
+        file.drawableName == "img_win11_bloom_light" -> Image(painterResource(R.drawable.img_win11_bloom_light), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
+        file.drawableName == "img_win11_bloom_dark" -> Image(painterResource(R.drawable.img_win11_bloom_dark), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_wallpaper_aurora" -> Image(painterResource(R.drawable.img_wallpaper_aurora), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_wallpaper_meadow" -> Image(painterResource(R.drawable.img_wallpaper_meadow), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
         file.drawableName == "img_wallpaper_twilight" -> Image(painterResource(R.drawable.img_wallpaper_twilight), null, contentScale = ContentScale.Crop, modifier = Modifier.size(size).clip(RoundedCornerShape(4.dp)))
+        file.mimeType == "application/zip" || lower.endsWith(".zip") -> Icon(Icons.Filled.FolderZip, null, tint = Color(0xFFD97706), modifier = Modifier.size(size))
+        file.mimeType == "application/pdf" || lower.endsWith(".pdf") -> Icon(Icons.Filled.PictureAsPdf, null, tint = Color(0xFFDC2626), modifier = Modifier.size(size))
         file.mimeType.startsWith("image/") -> Icon(Icons.Filled.Image, null, tint = Color(0xFF0284C7), modifier = Modifier.size(size))
         file.mimeType.startsWith("audio/") -> Icon(Icons.Filled.MusicNote, null, tint = Color(0xFFEA580C), modifier = Modifier.size(size))
         file.mimeType.startsWith("video/") -> Icon(Icons.Filled.VideoFile, null, tint = Color(0xFF7C3AED), modifier = Modifier.size(size))

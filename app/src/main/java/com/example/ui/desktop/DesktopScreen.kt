@@ -1,5 +1,6 @@
 package com.example.ui.desktop
 
+import android.app.Activity
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -74,7 +76,10 @@ import com.example.data.DesktopIconItem
 import com.example.data.DesktopWindow
 import com.example.data.IconSizePreset
 import com.example.data.IconSortMode
+import com.example.data.SystemIntegration
+import com.example.data.TaskbarAlignment
 import com.example.data.TaskbarPosition
+import com.example.data.ThemePreset
 import com.example.data.UserProfile
 import com.example.data.WallpaperPreset
 import com.example.data.WindowSnapMode
@@ -84,6 +89,7 @@ import com.example.ui.apps.CalculatorApp
 import com.example.ui.apps.CalendarApp
 import com.example.ui.apps.CharacterMapApp
 import com.example.ui.apps.ClipboardHistoryApp
+import com.example.ui.apps.ClockApp
 import com.example.ui.apps.CommandPromptApp
 import com.example.ui.apps.ControlPanelApp
 import com.example.ui.apps.ControlSection
@@ -96,11 +102,13 @@ import com.example.ui.apps.MediaPlayerApp
 import com.example.ui.apps.NetworkCenterApp
 import com.example.ui.apps.NotepadApp
 import com.example.ui.apps.PaintApp
+import com.example.ui.apps.PdfViewerApp
 import com.example.ui.apps.PhotoViewerApp
 import com.example.ui.apps.SnippingToolApp
 import com.example.ui.apps.SoundRecorderApp
 import com.example.ui.apps.StickyNotesApp
 import com.example.ui.apps.TaskManagerApp
+import com.example.ui.apps.VideoPlayerApp
 import com.example.ui.apps.WordPadApp
 import com.example.ui.theme.AeroSansFamily
 import com.example.viewmodel.DesktopViewModel
@@ -137,18 +145,26 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
     val newFolderDialogOpen by viewModel.newFolderDialogOpen.collectAsStateWithLifecycle()
     val newShortcutDialogOpen by viewModel.newShortcutDialogOpen.collectAsStateWithLifecycle()
     val slideshowIndex by viewModel.slideshowIndex.collectAsStateWithLifecycle()
+    val appDrawerOpen by viewModel.appDrawerOpen.collectAsStateWithLifecycle()
+    val appUsage by viewModel.appUsage.collectAsStateWithLifecycle()
 
     val palette = remember(settings) { resolveGlassPalette(settings) }
     val activeProfile = remember(profiles) { profiles.find { it.isActive } ?: profiles.firstOrNull() ?: UserProfile() }
     val density = LocalDensity.current
+    val context = LocalContext.current
 
     var snapPreview by remember { mutableStateOf(WindowSnapMode.NONE) }
     var previewAppId by remember { mutableStateOf<DesktopAppId?>(null) }
 
+    LaunchedEffect(settings.brightnessPercent) {
+        (context as? Activity)?.let { SystemIntegration.applyWindowBrightness(it, settings.brightnessPercent) }
+    }
+
     // Android Back button acts naturally inside the desktop shell
-    BackHandler(enabled = startMenuOpen || trayFlyout != TrayFlyout.NONE || contextMenu != null || altTabVisible || activeWindowId != null) {
+    BackHandler(enabled = appDrawerOpen || startMenuOpen || trayFlyout != TrayFlyout.NONE || contextMenu != null || altTabVisible || activeWindowId != null) {
         when {
             contextMenu != null -> viewModel.hideContextMenu()
+            appDrawerOpen -> viewModel.closeAppDrawer()
             startMenuOpen || trayFlyout != TrayFlyout.NONE || altTabVisible -> viewModel.dismissOverlays()
             previewAppId != null -> previewAppId = null
             activeWindowId != null -> viewModel.minimizeWindow(activeWindowId!!)
@@ -156,6 +172,8 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
     }
 
     val wallpaperRes = when (viewModel.getWallpaperDrawableName()) {
+        "img_win11_bloom_light" -> R.drawable.img_win11_bloom_light
+        "img_win11_bloom_dark" -> R.drawable.img_win11_bloom_dark
         "img_wallpaper_meadow" -> R.drawable.img_wallpaper_meadow
         "img_wallpaper_twilight" -> R.drawable.img_wallpaper_twilight
         else -> R.drawable.img_wallpaper_aurora
@@ -354,6 +372,7 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                         onClose = { viewModel.closeWindow(win.id) },
                         onMove = { dx, dy -> viewModel.moveWindow(win.id, dx, dy) },
                         onResize = { dw, dh -> viewModel.resizeWindow(win.id, dw, dh) },
+                        onResizeEdges = { dx, dy, dw, dh -> viewModel.resizeWindowFromEdges(win.id, dx, dy, dw, dh) },
                         onSnap = { mode -> viewModel.snapWindow(win.id, mode) },
                         onToggleAlwaysOnTop = { viewModel.toggleAlwaysOnTop(win.id) },
                         onAeroShake = { viewModel.aeroShake(win.id) },
@@ -379,16 +398,19 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                 }
 
                 // --- Start Menu Popup ---
+                val startAlign = when {
+                    settings.taskbarPosition == TaskbarPosition.TOP && settings.taskbarAlignment == TaskbarAlignment.CENTER -> Alignment.TopCenter
+                    settings.taskbarPosition == TaskbarPosition.TOP -> Alignment.TopStart
+                    settings.taskbarAlignment == TaskbarAlignment.CENTER -> Alignment.BottomCenter
+                    else -> Alignment.BottomStart
+                }
                 AnimatedVisibility(
                     visible = startMenuOpen,
                     enter = fadeIn() + slideInVertically { it / 8 },
                     exit = fadeOut() + slideOutVertically { it / 8 },
                     modifier = Modifier
-                        .align(
-                            if (settings.taskbarPosition == TaskbarPosition.TOP) Alignment.TopStart
-                            else Alignment.BottomStart
-                        )
-                        .padding(start = 6.dp, bottom = 4.dp, top = 4.dp)
+                        .align(startAlign)
+                        .padding(start = 6.dp, end = 6.dp, bottom = 6.dp, top = 6.dp)
                 ) {
                     Windows7StartMenu(
                         settings = settings,
@@ -399,7 +421,9 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                         onLaunchAndroidApp = { viewModel.launchAndroidApp(it) },
                         onPinAndroidToDesktop = { viewModel.addAndroidAppToDesktop(it) },
                         onPowerAction = { viewModel.performPowerAction(it) },
-                        onDismiss = { viewModel.dismissOverlays() }
+                        onDismiss = { viewModel.dismissOverlays() },
+                        onReorderPinned = { appId, moveLeft -> viewModel.reorderPinnedApp(appId, moveLeft) },
+                        onOpenAllAppsDrawer = { viewModel.openAppDrawer() }
                     )
                 }
 
@@ -424,7 +448,22 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                         onPowerPlanChange = { plan -> viewModel.updateSettings { it.copy(powerPlan = plan) } },
                         onOpenApp = { viewModel.openWindow(it) },
                         onClearNotifications = { viewModel.clearNotifications() },
-                        onDismiss = { viewModel.dismissOverlays() }
+                        onDismiss = { viewModel.dismissOverlays() },
+                        palette = palette,
+                        onBrightnessChange = { pct -> viewModel.updateSettings { it.copy(brightnessPercent = pct) } },
+                        onToggleTheme = {
+                            viewModel.updateSettings {
+                                it.copy(
+                                    themePreset = if (palette.isDark) ThemePreset.FLUENT_LIGHT else ThemePreset.FLUENT_DARK,
+                                    wallpaperPreset = if (it.wallpaperPreset == WallpaperPreset.BLOOM_LIGHT || it.wallpaperPreset == WallpaperPreset.BLOOM_DARK) {
+                                        if (palette.isDark) WallpaperPreset.BLOOM_LIGHT else WallpaperPreset.BLOOM_DARK
+                                    } else it.wallpaperPreset
+                                )
+                            }
+                        },
+                        onToggleFreeform = {
+                            viewModel.updateSettings { it.copy(launchAppsInFreeform = !it.launchAppsInFreeform) }
+                        }
                     )
                 }
 
@@ -485,7 +524,40 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                             .border(1.dp, Color(0xFF94A3B8), RoundedCornerShape(4.dp))
                             .padding(vertical = 4.dp)
                     ) {
-                        if (targetIcon != null) {
+                        if (cm.isTaskbarMenu) {
+                            ContextMenuItem("Taskbar Settings") {
+                                viewModel.openWindow(DesktopAppId.DEFAULT_PROGRAMS)
+                                viewModel.hideContextMenu()
+                            }
+                            ContextMenuItem(
+                                if (settings.taskbarAlignment == TaskbarAlignment.CENTER) "Align Taskbar Left"
+                                else "Align Taskbar Center"
+                            ) {
+                                viewModel.updateSettings {
+                                    it.copy(
+                                        taskbarAlignment = if (it.taskbarAlignment == TaskbarAlignment.CENTER) TaskbarAlignment.LEFT else TaskbarAlignment.CENTER
+                                    )
+                                }
+                                viewModel.hideContextMenu()
+                            }
+                            ContextMenuItem(if (settings.showTaskbarSearch) "Hide Search Pill" else "Show Search Pill") {
+                                viewModel.updateSettings { it.copy(showTaskbarSearch = !it.showTaskbarSearch) }
+                                viewModel.hideContextMenu()
+                            }
+                            HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                            ContextMenuItem("All Apps Drawer") {
+                                viewModel.hideContextMenu()
+                                viewModel.openAppDrawer()
+                            }
+                            ContextMenuItem("Task Manager") {
+                                viewModel.openWindow(DesktopAppId.TASK_MANAGER)
+                                viewModel.hideContextMenu()
+                            }
+                            ContextMenuItem("Show Desktop") {
+                                viewModel.showDesktop()
+                                viewModel.hideContextMenu()
+                            }
+                        } else if (targetIcon != null) {
                             ContextMenuItem("Open") { viewModel.openIcon(targetIcon) }
                             ContextMenuItem("Rename (F2)") { viewModel.requestRenameIcon(targetIcon) }
                             if (targetIcon.appId != null) {
@@ -500,6 +572,7 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                             ContextMenuItem("New Folder") { viewModel.openNewFolderDialog() }
                             ContextMenuItem("New Shortcut") { viewModel.openNewShortcutDialog() }
+                            ContextMenuItem("All Apps Drawer") { viewModel.hideContextMenu(); viewModel.openAppDrawer() }
                             HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
                             ContextMenuItem("Sort by Name") { viewModel.sortIcons(IconSortMode.NAME); viewModel.hideContextMenu() }
                             ContextMenuItem("Sort by Type") { viewModel.sortIcons(IconSortMode.TYPE); viewModel.hideContextMenu() }
@@ -600,6 +673,10 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
                 onShowDesktopClick = { viewModel.showDesktop() },
                 onAeroPeekToggle = { viewModel.setAeroPeek(!aeroPeek) },
                 onShowWindowPreviews = { previewAppId = if (previewAppId == it) null else it },
+                onSwipeUpAppDrawer = { viewModel.openAppDrawer() },
+                onTaskbarLongPress = {
+                    viewModel.showContextMenu(16f, 200f, targetIconId = null, isTaskbarMenu = true)
+                },
                 modifier = mod
             )
         }
@@ -623,7 +700,26 @@ fun DesktopScreen(viewModel: DesktopViewModel) {
             }
         }
 
-        // --- 3. Welcome / Logon / PIN Lock / Power / Screen Saver Overlay ---
+        // --- 3. Bottom-Swipe All Apps Drawer ---
+        AnimatedVisibility(
+            visible = appDrawerOpen,
+            enter = fadeIn() + slideInVertically { it },
+            exit = fadeOut() + slideOutVertically { it },
+            modifier = Modifier.fillMaxSize()
+        ) {
+            AllAppsDrawerOverlay(
+                installedApps = installedApps,
+                appUsage = appUsage,
+                freeformStatus = viewModel.freeformStatus,
+                palette = palette,
+                onLaunchApp = { app, preferFreeform -> viewModel.launchAndroidApp(app, preferFreeform) },
+                onPinToDesktop = { viewModel.addAndroidAppToDesktop(it) },
+                onRefresh = { viewModel.refreshInstalledApps() },
+                onDismiss = { viewModel.closeAppDrawer() }
+            )
+        }
+
+        // --- 4. Welcome / Logon / PIN Lock / Power / Screen Saver Overlay ---
         PowerAndWelcomeOverlay(
             state = powerOverlay,
             profiles = profiles,
@@ -735,7 +831,8 @@ private fun RenderWindowApp(
             onCopyCut = { ids, cut -> viewModel.copyFilesToClipboard(ids, cut) },
             onPaste = { target -> viewModel.pasteFilesInto(target) },
             onImportExternalFile = { uri, name, mime, folder -> viewModel.addExternalMediaFile(uri, name, mime, folder) },
-            onOpenInApp = { appId, title, fid -> viewModel.openWindow(appId, title, initialFileId = fid) }
+            onOpenInApp = { appId, title, fid -> viewModel.openWindow(appId, title, initialFileId = fid) },
+            onCreateZip = { ids, archiveName -> viewModel.createZipArchiveFromFiles(ids, archiveName) }
         )
 
         DesktopAppId.CONTROL_PANEL,
@@ -765,7 +862,9 @@ private fun RenderWindowApp(
             onExportJson = { viewModel.exportBackupJson() },
             onImportJson = { viewModel.importBackupJson(it) },
             onResetDefaults = { viewModel.resetSettingsToDefaults() },
-            onCopyBackup = { viewModel.copyTextToClipboard(it, "Aero7 Backup") }
+            onCopyBackup = { viewModel.copyTextToClipboard(it, "Aero7 Backup") },
+            freeformStatus = viewModel.freeformStatus,
+            onApplyDesktopMode = { viewModel.applyDesktopMode(it) }
         )
 
         DesktopAppId.NOTEPAD -> NotepadApp(
@@ -843,5 +942,34 @@ private fun RenderWindowApp(
             palette = palette
         )
         DesktopAppId.HELP_SUPPORT -> HelpSupportApp(palette = palette)
+        DesktopAppId.PDF_VIEWER -> PdfViewerApp(
+            files = files,
+            initialFileId = window.initialFileId,
+            palette = palette,
+            onNotify = { viewModel.showToast(it) }
+        )
+        DesktopAppId.VIDEO_PLAYER -> VideoPlayerApp(
+            files = files,
+            initialFileId = window.initialFileId,
+            palette = palette,
+            onNotify = { viewModel.showToast(it) }
+        )
+        DesktopAppId.CLOCK -> ClockApp(palette = palette)
+        DesktopAppId.BROWSER -> {
+            val ctx = LocalContext.current
+            Column(
+                modifier = Modifier.fillMaxSize().background(palette.contentBg).padding(20.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AeroAppIcon(DesktopAppId.BROWSER, size = 48.dp)
+                Spacer(Modifier.height(10.dp))
+                Text("Microsoft Edge / Default Browser", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = palette.textPrimary)
+                Spacer(Modifier.height(10.dp))
+                Button(onClick = { SystemIntegration.openDefaultBrowser(ctx) }) {
+                    Text("Open Default Browser", fontSize = 12.sp)
+                }
+            }
+        }
     }
 }
